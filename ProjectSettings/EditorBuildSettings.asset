@@ -5,7 +5,7 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
-  - enabled: 1
+  - enabled: 0
     path: Assets/_Project/Scenes/WorkshopMultiplayer.unity
     guid: 04fe38a8aff14f349a6119b1909f8e0f
   - enabled: 0
@@ -14,6 +14,9 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/_Project/Scenes/MultiplayerPrototype.unity
     guid: 154e81e533729fe499e155509ebb8131
+  - enabled: 1
+    path: Assets/_Project/Scenes/WorkshopMultiplayerSteam.unity
+    guid: 1a50d3c6624effd4c8867954d2f6d52d
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

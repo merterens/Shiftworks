@@ -1852,6 +1852,73 @@ istediği isimle `PACKAGE_DESPAWNED` olarak güncellendi.
 
 Aşama 11C hâlâ tamamlandı işaretlenmedi — kullanıcı testlerini bekliyorum.
 
+## Aşama 12A / Adım 1 — Steam Transport Entegrasyonu (devam ediyor, tamamlanmadı)
+
+Aşama 12A'nın ön hazırlık raporu kullanıcı tarafından onaylandı; bu, ilk uygulama adımı.
+**Hedef**: Aşama 11'in mevcut host-authoritative mimarisine (tüm `Network*Bridge`/
+`Network*Controller` kodu) hiç dokunmadan, izole bir sahnede Steam transport'unu deneyebilmek.
+
+### Sürüm/Uyumluluk Kontrolü (paket eklemeden ÖNCE yapıldı)
+- Mevcut sürümler doğrulandı: Unity 6000.3.27f1, Netcode for GameObjects 2.13.3, Unity
+  Transport 2.7.4 (`Packages/manifest.json`'dan).
+- `NetworkTransport` soyut sınıfının (`Library/PackageCache/com.unity.netcode.gameobjects@.../
+  Runtime/Transports/NetworkTransport.cs`) tam imzası okundu.
+- Unity'nin resmi `multiplayer-community-contributions` deposundaki **iki** Steam transport
+  adayı (`com.community.netcode.transport.facepunch` — Facepunch.Steamworks tabanlı,
+  `com.community.netcode.transport.steamnetworkingsockets` — Steamworks.NET tabanlı) indirilip
+  doğrudan incelendi.
+- **Kesin uyumsuzluk bulundu**: Deponun `main` dalındaki GÜNCEL hali (2026-09-08 tarihli,
+  Unity çalışanı imzalı "Make all transports work with UTP's built-in support" + "Remove NGO
+  dependencies" commit'leri) her iki transport'un asmdef'ine de `Unity.Networking.Transport.
+  NetcodeInterop` adlı bir assembly referansı eklemiş — bu assembly, projemizin yüklü
+  `com.unity.transport@2.7.4` paketinde **mevcut DEĞİL** (doğrudan paket dosyaları taranarak
+  doğrulandı: sadece `Unity.Networking.Transport` ve `Unity.Networking.Editor` var). Bu,
+  `main`'den doğrudan eklenirse DERLEME HATASI verecekti.
+- **Çözüm (hack değil, standart UPM sürüm sabitleme)**: Aynı resmi depoda, bu riskli
+  refactor'dan HEMEN ÖNCEki commit (`02002704be50085c510e6432a89233b022fc9adc`, 2026-09-08
+  18:39 — zaten faydalı bir `SteamClient` çifte-başlatma hatası düzeltmesini içeriyor, ama
+  henüz `NetcodeInterop` bağımlılığını eklemiyor) bulundu ve doğrulandı: asmdef'i sadece
+  `Unity.Netcode.Runtime`'a referans veriyor (projemizde zaten var), `package.json`'ı
+  `com.unity.netcode.gameobjects: 1.0.0-pre.4`'ü minimum istiyor (2.13.3 bunu fazlasıyla
+  karşılıyor). `FacepunchTransport.cs`'in `NetworkTransport` override'larının hepsi (`Send`,
+  `PollEvent`, `StartClient`, `StartServer`, `DisconnectRemoteClient`, `DisconnectLocalClient`,
+  `GetCurrentRtt`, `Shutdown`, `Initialize`, `ServerClientId`) projemizin NGO 2.13.3 sürümünün
+  soyut sınıfıyla **imza imza eşleşiyor**. Paket, kendi içinde Facepunch.Steamworks 2.3.2'nin
+  derlenmiş DLL'lerini VE Steam'in native `steam_api64.dll`'ini de taşıyor — ayrıca
+  Facepunch.Steamworks'ü ayrı bir paket olarak eklemeye gerek yok.
+- `Packages/manifest.json`'a bu TAM commit'e sabitlenmiş bir git URL olarak eklendi (en son
+  `main` değil — bilinçli bir seçim, yukarıda açıklanan nedenle).
+
+### Eklenen/Oluşturulan
+- `Packages/manifest.json` — `com.community.netcode.transport.facepunch` git bağımlılığı
+  (yukarıdaki commit'e sabitli).
+- `steam_appid.txt` (proje kökü) — içeriği `480` (Spacewar test App ID, Editor Play Mode'da
+  Steam'in başlayabilmesi için gerekli, standart Steamworks kuralı).
+- `Assets/_Project/Scripts/Multiplayer/SteamConnectionUI.cs` (yeni) — izole Steam bağlantı
+  test paneli: "Steam'i Başlat" (açık hata mesajı + LAN sistemini hiç etkilemez, çünkü tamamen
+  ayrı bir sahnede), Steam ID gösterimi, hedef Steam ID girişi (Client için), Host/Client/
+  Bağlantıyı Kes. Lobi/arkadaş daveti/8-oyuncu YOK (bilinçli olarak, bu adımın kapsamı dışı).
+- `Assets/_Project/Scripts/Editor/ShiftworksSteamSetup.cs` (yeni, menü 41) — `WorkshopMultiplayer.
+  unity`'yi salt-okunur kopyalayıp `WorkshopMultiplayerSteam.unity`'yi oluşturuyor, aynı
+  `NetworkManager`'a bir `FacepunchTransport` ekleyip `NetworkConfig.NetworkTransport`'u ona
+  çeviriyor (mevcut `UnityTransport` silinmedi, sadece referans değişti), eski LAN panelini
+  (`WorkshopConnectionUICanvas`) bu KOPYADA devre dışı bırakıp yeni `SteamConnectionUICanvas`'ı
+  ekliyor. `WorkshopMultiplayer.unity`'nin kendisi hiç açılıp üzerine yazılmadı.
+
+### Hiç Dokunulmayan
+`WorkshopPrototype.unity`, `WorkshopMultiplayer.unity`, Aşama 10 Save/Load, tüm `Network*Bridge`/
+`Network*Controller` sınıfları, `com.unity.netcode.gameobjects`/`com.unity.transport` sürümleri
+(yükseltilmedi).
+
+### Doğrulanmamış, Kullanıcı Testi Gereken Noktalar
+Paket henüz Unity tarafından çözülüp (resolve) gerçekten derlendiği doğrulanmadı — bu bir sonraki
+adımda Unity'nin kendisi (Editor'e dönüldüğünde otomatik) yapacak. "Gerçekten çalıştırmadığım
+testleri başarılı işaretleme" kuralına uyarak: Steam başlatma, Host/Client bağlantısı, hiçbiri
+henüz GERÇEKTEN test edilmedi — kod yazıldı ve mantık/uyumluluk statik olarak doğrulandı, ama
+çalışma zamanı doğrulaması kullanıcıdan bekleniyor.
+
+**Aşama 12A tamamlandı işaretlenmedi — bu yalnızca ilk entegrasyon adımı.**
+
 ## Bilinen Teknik Riskler
 - Aşama 1'den sonra hiçbir aşamada gerçek bir Unity batch-mode derleme testi yapılmadı (Unity
   Editor kullanıcı tarafından sürekli açık tutulduğu için); tüm kod elle satır satır incelenerek
