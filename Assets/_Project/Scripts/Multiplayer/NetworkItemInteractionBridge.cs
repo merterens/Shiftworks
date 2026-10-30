@@ -755,9 +755,9 @@ namespace Shiftworks.Multiplayer
         /// ShippingZone.TryDeliver directly — same shape as RequestPack. TryCompleteOrder's
         /// reward credit lands in EconomyManager.Balance, already mirrored by
         /// NetworkEconomyBridge's existing balance sync; the order's own ReadyToShip ->
-        /// Completed transition is likewise already covered by that bridge's active-order
-        /// index/state mirror (the index goes to -1 the next time it polls), so this method
-        /// does not need to push anything beyond consuming the package.</summary>
+        /// Completed transition is likewise covered by that bridge's (now sticky — see its own
+        /// bugfix comment) active-order index/state mirror, so this method does not need to
+        /// push anything beyond consuming the package.</summary>
         public void RequestDeliver(CarryableItem carriedItem, IInteractor localInteractor, Action<bool, string> onResult)
         {
             if (shippingZone == null)
@@ -773,6 +773,10 @@ namespace Shiftworks.Multiplayer
                 onResult?.Invoke(localSuccess, localSuccess ? "" : "Teslim edilemedi");
                 return;
             }
+
+            ulong localClientId = NetworkManager != null ? NetworkManager.LocalClientId : 0UL;
+            Debug.Log($"[Shiftworks][MP][SHIP] CLIENT_SHIPMENT_REQUEST — LocalClientId={localClientId}, " +
+                $"IsServer={IsServer}, paket='{carriedItem.name}', paketNetObjId={itemNetworkObject.NetworkObjectId}.");
 
             if (IsServer)
             {
@@ -790,17 +794,53 @@ namespace Shiftworks.Multiplayer
         {
             if (item == null || interactor == null || shippingZone == null)
             {
+                Debug.LogWarning($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_REJECTED — null referans " +
+                    $"(paket={item != null}, interactor={interactor != null}).");
                 return false;
             }
 
             if (item.CurrentHolder != interactor)
             {
-                Debug.LogWarning("[Shiftworks][MP] Teslimat isteği reddedildi — host'un gördüğü taşıyan, " +
-                    "isteği gönderen oyuncuyla eşleşmiyor.");
+                Debug.LogWarning($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_REJECTED — host'un gördüğü taşıyan " +
+                    $"({DescribeInteractor(item.CurrentHolder)}), isteği gönderen oyuncuyla " +
+                    $"({DescribeInteractor(interactor)}) eşleşmiyor. paket='{item.name}'.");
                 return false;
             }
 
-            return shippingZone.TryDeliver(item);
+            // Read the order BEFORE TryDeliver runs — a successful call completes the order
+            // (OrderManager.TryCompleteOrder) and then destroys the package in the same call,
+            // so this is the last point the package/order identity can still be logged together.
+            // This read is always against the HOST's OWN authoritative ShipmentPackage
+            // component (item here was resolved from the requester's NetworkObjectReference on
+            // the HOST, not borrowed from the client) — so it is correct regardless of whatever
+            // AssociatedOrder a client's own (possibly stale/unsynced) replica shows.
+            ShipmentPackage package = item.GetComponent<ShipmentPackage>();
+            OrderDefinition order = package != null ? package.AssociatedOrder : null;
+            NetworkObject itemNetworkObject = item.GetComponent<NetworkObject>();
+            int reward = order != null ? order.Reward : 0;
+
+            Debug.Log($"[Shiftworks][MP][SHIP] SERVER_PACKAGE_VALIDATION — paket='{item.name}', " +
+                $"paketNetObjId={(itemNetworkObject != null ? itemNetworkObject.NetworkObjectId.ToString() : "yok")}, " +
+                $"bağlıSipariş={(order != null ? order.OrderName : "YOK (AssociatedOrder null)")}, " +
+                $"ürün={(order != null ? order.RequestedItem?.DisplayName : "-")}, " +
+                $"istenenMiktar={(order != null ? order.RequestedQuantity.ToString() : "-")}.");
+
+            bool accepted = shippingZone.TryDeliver(item);
+            if (!accepted)
+            {
+                Debug.LogWarning($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_REJECTED — TryDeliver false döndü " +
+                    $"(paket geçersiz, veya sipariş ReadyToShip değil, veya ödül zaten alınmış). " +
+                    $"paket='{item.name}', sipariş='{order?.OrderName}'.");
+                return false;
+            }
+
+            Debug.Log($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_ACCEPTED — paket='{item.name}', " +
+                $"sipariş='{order?.OrderName}', oyuncu={DescribeInteractor(interactor)}.");
+            Debug.Log($"[Shiftworks][MP][SHIP] ORDER_COMPLETED — sipariş='{order?.OrderName}'.");
+            Debug.Log($"[Shiftworks][MP][SHIP] REWARD_GRANTED — sipariş='{order?.OrderName}', +{reward} $.");
+            Debug.Log($"[Shiftworks][MP][SHIP] PACKAGE_DESPAWNED — paket='{item.name}' yok edildi.");
+
+            return true;
         }
 
         [ServerRpc(RequireOwnership = false)]
@@ -840,6 +880,7 @@ namespace Shiftworks.Multiplayer
         {
             ulong senderClientId = rpcParams.Receive.SenderClientId;
             bool success = false;
+            Debug.Log($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_RECEIVED — clientId={senderClientId}.");
             try
             {
                 PlayerInteractor requester = ResolveRequester(senderClientId);
@@ -848,14 +889,19 @@ namespace Shiftworks.Multiplayer
                     CarryableItem item = itemNetworkObject.GetComponent<CarryableItem>();
                     success = ExecuteDeliverOnServer(item, requester);
                 }
+                else
+                {
+                    Debug.LogWarning($"[Shiftworks][MP][SHIP] SERVER_SHIPMENT_REJECTED — clientId={senderClientId}, " +
+                        "paketin NetworkObjectReference'ı çözümlenemedi.");
+                }
             }
             catch (Exception exception)
             {
-                Debug.LogError($"[Shiftworks][MP] RequestDeliverServerRpc İSTİSNA: {exception}");
+                Debug.LogError($"[Shiftworks][MP][SHIP] RequestDeliverServerRpc İSTİSNA: {exception}");
                 success = false;
             }
 
-            Debug.Log($"[Shiftworks][MP] Teslimat sonucu (host, clientId={senderClientId}): {(success ? "KABUL EDİLDİ" : "REDDEDİLDİ")}.");
+            Debug.Log($"[Shiftworks][MP][SHIP] Teslimat sonucu (host, clientId={senderClientId}): {(success ? "KABUL EDİLDİ" : "REDDEDİLDİ")}.");
             NotifyDeliverResultClientRpc(success, TargetClient(senderClientId));
         }
 

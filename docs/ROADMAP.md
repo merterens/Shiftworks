@@ -13,41 +13,32 @@ tamamlandığında `docs/PROJECT_STATUS.md` güncellenmelidir.
 | 6 | Makine satın alma ve yerleştirme | ✅ Tamamlandı |
 | 7 | Fabrika genişletme — hazır üretim alanı satın alma ("Üretim Alanı B") | 🛠️ Geliştirildi — kullanıcı testleri bekleniyor |
 | 8 | Elektrik kapasitesi, makine güç tüketimi ve üretim verimliliği | ✅ Tamamlandı (18/18 kullanıcı testi) |
-| 9 | Yeni ürünler, makineler ve çok aşamalı üretim (montaj makinesi, AssembledComponent) | 🛠️ Geliştirildi — kullanıcı testleri bekleniyor |
+| 9 | Yeni ürünler, makineler ve çok aşamalı üretim (montaj makinesi, AssembledComponent) | ✅ Tamamlandı (22/22 kullanıcı testi) |
 | 10 | Kayıt / yükleme sistemi (save/load) | 🛠️ Geliştirildi — kullanıcı testleri bekleniyor |
-| 11 | Gerçek host-authoritative 2 oyunculu multiplayer co-op (Netcode/RPC entegrasyonu) | 🛠️ **11A ve 11B onaylandı, 11C-1 geliştirildi — kullanıcı testleri bekleniyor** (11C-2, 11C-3, 11D-11E planlandı) |
-| 12 | Konveyör inşa modu (oyuncunun serbestçe hat kurması) | Planlandı |
-| 13 | Forklift ve lojistik (araçla taşıma, toplu nakliye) | Planlandı |
-| 14 | Gece-gündüz döngüsü ve vardiya sistemi | Planlandı |
-| 15 | Uyuma ve sabaha geçme (zaman atlama, enerji/yorgunluk) | Planlandı |
-| 16 | Kapı kilitleri, hırsızlık ve güvenlik sistemleri | Planlandı |
-| 17 | Makine eskimesi, arızalar ve tamir mekanikleri | Planlandı |
-| 18 | Makine yükseltmeleri (hız/kalite/kapasite seviyeleri) | Planlandı |
-| 19 | Steam entegrasyonu ve davet sistemi (Steamworks, lobi) | Planlandı |
+| 11 | Gerçek host-authoritative 2 oyunculu multiplayer co-op (Netcode/RPC entegrasyonu) | ✅ **Tamamlandı** — 11A/11B/11C tümü kullanıcı tarafından test edildi ve onaylandı (11C'nin son turu 10/10, paketleme/sevkiyat 9/9) |
+| 12 | **Steam lobi sistemi ve 1–8 oyuncu desteği** (Steamworks entegrasyonu, davet/lobi akışı, Aşama 11'in 2 oyunculu host-authoritative mimarisinin 8 oyuncuya genişletilmesi) | 🎯 **Sıradaki hedef** |
+| 13 | Konveyör inşa modu (oyuncunun serbestçe hat kurması) | Planlandı |
+| 14 | Forklift ve lojistik (araçla taşıma, toplu nakliye) | Planlandı |
+| 15 | Gece-gündüz döngüsü ve vardiya sistemi | Planlandı |
+| 16 | Uyuma ve sabaha geçme (zaman atlama, enerji/yorgunluk) | Planlandı |
+| 17 | Kapı kilitleri, hırsızlık ve güvenlik sistemleri | Planlandı |
+| 18 | Makine eskimesi, arızalar ve tamir mekanikleri | Planlandı |
+| 19 | Makine yükseltmeleri (hız/kalite/kapasite seviyeleri) | Planlandı |
 | 20 | Görsel cila, animasyon, ses tasarımı, optimizasyon ve Steam yayına hazırlık | Planlandı |
 
-## 🛠️ Multiplayer Üzerine Önemli Not (düzeltildi)
-Aşama 6 civarında planlanan **küçük, iki oyunculu teknik ağ prototipi geliştirildi** (Netcode
-for GameObjects + Unity Transport; Host Başlat/Client Bağlan/Bağlantıyı Kes test paneli). Ayrı
-bir `MultiplayerPrototype.unity` sahnesinde, `WorkshopPrototype.unity`'ye dokunulmadan uygulandı.
-
-⚠️ **Önceki not yanlıştı**: Burada daha önce "kullanıcı tarafından başarıyla test edildi"
-yazıyordu — kullanıcı test ekranında Host/Client butonlarını göremediğini bildirdi, yani bu
-doğrulama hiç yapılmamıştı. Durum **"geliştirildi — kullanıcı testi bekleniyor"** olarak
-düzeltildi. Kök neden araştırması ve adım adım test talimatı `docs/PROJECT_STATUS.md`'de.
-
-**Bu doğrulamanın kapsamı dar tutulmalıdır**: yalnızca oyuncu hareketi/kamerası senkronize
-edildi (owner-authoritative `NetworkTransform`). Eşya taşıma, üretim, konveyör, sipariş,
-ekonomi ve makine yerleştirme sistemlerinin **hiçbiri** henüz ağ üzerinden yönetilmiyor — bu
-sistemlerin tamamı hâlâ yerel/tek-oyunculu mantıkla çalışıyor. Gerçek "sunucu her işlemi
-doğrular" host-authoritative mimarisi (tam multiplayer) artık **Aşama 11** kapsamına taşındı
-(eski Aşama 18 ile aynı iş — bkz. "Notlar"daki Aşama 11 kaydırma açıklaması) ve **Aşama 11A**
-ile başladı: gerçek `WorkshopPrototype.unity` fabrikasının güvenli bir kopyası
-(`WorkshopMultiplayer.unity`) üzerinde, bu prototipteki aynı `NetworkPlayer.prefab`/
-`NetworkPlayerSetup`/`MultiplayerConnectionUI` kodu değiştirilmeden yeniden kullanılarak iki
-oyuncunun bağlanıp hareket etmesi sağlandı. Ekonomi/üretim/envanterin host-authoritative hale
-gelmesi 11B-11D'de, kayıt/yükleme ve bağlantı kopması 11E'de ele alınacak. Ayrıntılar
-`docs/PROJECT_STATUS.md`'de.
+## 🛠️ Multiplayer Üzerine Önemli Not — Aşama 11 TAMAMLANDI
+Aşama 6 civarında küçük bir iki oyunculu teknik ağ prototipi (`MultiplayerPrototype.unity`,
+sadece oyuncu hareketi/kamerası) geliştirilmişti; bu, asıl host-authoritative multiplayer
+çalışmasının ilk adımıydı. **Aşama 11, kullanıcının isteğiyle 11A (bağlantı+hareket), 11B
+(ekonomi/makine/genişletme/elektrik/sipariş kabul) ve 11C (eşya taşıma, üretim senkronu —
+kesim+montaj, depo, paketleme/sevkiyat, bağlantı kopması dayanıklılığı) alt aşamalarına
+bölündü ve HER BİRİ kullanıcı tarafından Unity'de test edilip onaylandı** — gerçek
+`WorkshopPrototype.unity` fabrikasının güvenli bir kopyası (`WorkshopMultiplayer.unity`)
+üzerinde, host-authoritative mimariyle (her sistemin tek yetkili durumu host'ta; `Network*Bridge`
+bileşenleri bunu `NetworkVariable`/RPC ile senkronize ediyor, tek-oyunculu sistemlerin kendisi
+değişmedi). Mevcut sınırlama: oyuncu sayısı 2 ile sınırlı, Steam lobi/davet yok — bunlar şimdi
+**Aşama 12**'nin kapsamı. Ayrıntılı mimari, test sonuçları ve bilinen sınırlamalar için bkz.
+`docs/PROJECT_STATUS.md`'deki **"Aşama 11 — TAMAMLANDI (Özet)"** bölümü.
 
 ## Notlar
 - Sıralama kesin değildir; bağımlılıklara göre (örn. elektrik sisteminin makine yükseltmelerinden
@@ -81,8 +72,18 @@ gelmesi 11B-11D'de, kayıt/yükleme ve bağlantı kopması 11E'de ele alınacak.
 - Aşama 11 ("Gerçek host-authoritative 2 oyunculu multiplayer co-op") kullanıcı tarafından
   doğrudan bu sırayla talep edildi — bu belgenin orijinal sırasında 18. sıradaydı ("Online
   co-op ağ altyapısı"). Eski 11-17 ("Konveyör inşa modu" → "Makine yükseltmeleri") bir basamak
-  kaydırılıp 12-18 oldu; 19-20 değişmedi. Kullanıcı bu aşamayı açıkça 5 alt aşamaya böldü
-  (11A: bağlantı + hareket, 11B: ekonomi/makine, 11C: eşya/üretim/konveyör, 11D: elektrik/
-  sipariş/paketleme/genişletme, 11E: host kayıt-yükleme/bağlantı kopması) ve her alt aşamanın
-  kullanıcı testiyle onaylanmadan bir sonrakine geçilmemesini istedi. Bu oturumda **yalnızca
-  11A** uygulandı. Ayrıntılar için `docs/PROJECT_STATUS.md`.
+  kaydırılıp 12-18 oldu; 19-20 değişmedi. Kullanıcı bu aşamayı açıkça alt aşamalara böldü
+  (11A: bağlantı + hareket, 11B: ekonomi/makine/genişletme/elektrik/sipariş kabul, 11C: eşya
+  taşıma + üretim senkronu + depo + paketleme/sevkiyat + bağlantı kopması dayanıklılığı) ve her
+  alt aşamanın kullanıcı testiyle onaylanmadan bir sonrakine geçilmemesini istedi (11D/11E
+  olarak ayrıca planlanan host kayıt-yükleme kapsamı, 11C'nin genişleyen kapsamına dahil
+  edilmedi — bilinçli olarak Aşama 11'in dışında bırakıldı, bkz. `docs/PROJECT_STATUS.md`'deki
+  "Aşama 11 — TAMAMLANDI (Özet)"). **Aşama 11, 11A/11B/11C'nin tamamı kullanıcı tarafından test
+  edilip onaylanarak TAMAMLANDI.** Ayrıntılar için `docs/PROJECT_STATUS.md`.
+- Aşama 12 artık **"Steam lobi sistemi ve 1–8 oyuncu desteği"** olarak belirlendi — eski
+  Aşama 19'un ("Steam entegrasyonu ve davet sistemi") konusu, Aşama 11'in hemen ardından
+  gelecek şekilde öne çekildi. Eski 12-18 ("Konveyör inşa modu" → "Makine yükseltmeleri") bir
+  basamak kaydırılıp 13-19 oldu; eski 19'un kendi yeri artık yeni 12'nin içeriğiyle dolu, 20
+  değişmedi. 1-8 oyuncu desteği, CLAUDE.md'de zaten belirtilen uzun vadeli hedefin
+  (host-authoritative 1–8 oyunculu online co-op) doğal devamı — Aşama 11'in 2 oyunculu
+  mimarisi bu aşamada 8 oyuncuya genişletilecek.

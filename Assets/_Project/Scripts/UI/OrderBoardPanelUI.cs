@@ -104,6 +104,16 @@ namespace Shiftworks.UI
             {
                 Close();
             }
+
+            // (Stage 11C bugfix) Previously only refreshed once, at Open() — harmless in
+            // single-player, where this panel is modal and nothing else could change order
+            // state while it's up. In multiplayer the OTHER player is never suspended by this
+            // player's own modal panel, so they can deliver/complete the very order this panel
+            // is showing while it's still open here; without a live refresh this panel (and its
+            // Accept button) would keep showing stale pre-delivery state until manually
+            // closed and reopened. Same reactive "read every frame" pattern GameHUD already
+            // uses for its own order readout.
+            Refresh();
         }
 
         private void OnAcceptClicked()

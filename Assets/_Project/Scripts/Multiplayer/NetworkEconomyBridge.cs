@@ -56,12 +56,19 @@ namespace Shiftworks.Multiplayer
     /// as a purchased machine's own recipe progress above.
     ///
     /// Active order: a NetworkVariable&lt;int&gt; mirrors the index (into OrderManager's own
-    /// AvailableOrders list; -1 = none) of whichever order is Active/ReadyToShip anywhere,
-    /// polled server-side so it also clears when an order is completed. (Stage 11C extension)
-    /// Two more NetworkVariables — progress count and OrderState — are polled alongside it and
-    /// applied together via OrderManager.RestoreOrderState, so a client's own "(N/M)"/"Paket
-    /// Hazır" prompt now reflects the host's real packing progress instead of always reading
-    /// a frozen 0/Active. Packing/shipping consumption itself is made host-authoritative by
+    /// AvailableOrders list; -1 = none) of whichever order is Active/ReadyToShip/Completed,
+    /// STICKY once set — it only ever advances to a genuinely NEW order (a fresh accept), it
+    /// never resets to -1 on its own. (Stage 11C bugfix — shipment sync) The index used to be
+    /// re-derived every frame from OrderManager.ActiveOrder, which only recognizes
+    /// Active/ReadyToShip; the instant an order completed it stopped matching, the index
+    /// silently fell back to -1, and HandleActiveOrderIndexChanged explicitly refuses to apply
+    /// a -1 — so no client was ever told an order had completed, and every client's own
+    /// OrderManager mirror stayed frozen at ReadyToShip forever. (Stage 11C extension) Two more
+    /// NetworkVariables — progress count and OrderState — are polled alongside the (now sticky)
+    /// index and applied together via OrderManager.RestoreOrderState, so a client's own
+    /// "(N/M)"/"Paket Hazır"/"Tamamlandı" display now reflects the host's real packing
+    /// progress AND completion, instead of always reading a frozen 0/Active. Packing/shipping
+    /// consumption itself is made host-authoritative by
     /// NetworkItemInteractionBridge.RequestPack/RequestDeliver (same shape as its existing
     /// RequestFeedMachine/RequestWithdraw) — this bridge only mirrors the resulting display
     /// state, same division of responsibility as NetworkMachineController/MachineController.
@@ -407,10 +414,10 @@ namespace Shiftworks.Multiplayer
         {
             if (IsServer || !_referencesValid || newValue < 0)
             {
-                // A transition back to -1 (completed, somewhere) is deliberately not
-                // propagated into any client's OrderManager — there is nothing correct to
-                // restore a cleared order TO; the next real accept will set a fresh index
-                // (and fresh progress/state) anyway.
+                // (Stage 11C shipment sync bugfix) The index is now STICKY on the server
+                // (see Update()) — it only ever reaches here as -1 before any order has EVER
+                // been accepted, in which case there is genuinely nothing to apply yet. It no
+                // longer transitions back to -1 when an order completes.
                 return;
             }
 
@@ -439,6 +446,10 @@ namespace Shiftworks.Multiplayer
                 return;
             }
 
+            OrderDefinition order = ResolveOrder(_syncedActiveOrderIndex.Value);
+            Debug.Log($"[Shiftworks][MP] CLIENT_ORDER_STATE_UPDATED — sipariş='{order?.OrderName}', " +
+                $"{previousValue} -> {newValue}, LocalClientId={NetworkManager.LocalClientId}.");
+
             ApplyActiveOrderLocally(_syncedActiveOrderIndex.Value);
         }
 
@@ -453,15 +464,19 @@ namespace Shiftworks.Multiplayer
             orderManager.RestoreOrderState(order, _syncedActiveOrderState.Value, _syncedActiveOrderProgress.Value, false);
         }
 
-        /// <summary>(Stage 11C extension) Shared by the initial OnNetworkSpawn push and the
-        /// per-frame Update() poll — reads the host's own OrderManager for whichever order is
-        /// currently active (if any) and writes it into the two mirrors, same "only assign on
-        /// an actual change" guard the balance/index mirrors already use.</summary>
+        /// <summary>(Stage 11C extension — shipment sync bugfix) Reads whichever order
+        /// _syncedActiveOrderIndex is CURRENTLY pointing at (the "sticky" index — see Update's
+        /// comment for why this is no longer orderManager.ActiveOrder) and writes its real
+        /// progress/state into the two mirrors. Critically, this keeps reporting that same
+        /// order's state even after it transitions to Completed, which is NOT "active" by
+        /// OrderManager.ActiveOrder's own definition (Active/ReadyToShip only) — reading
+        /// ActiveOrder here would have silently stopped updating the mirror the instant the
+        /// order completed, freezing every client's last-seen state at ReadyToShip forever.</summary>
         private void PushActiveOrderProgressAndState()
         {
-            OrderDefinition active = orderManager.ActiveOrder;
-            int progress = active != null ? orderManager.GetProgress(active) : 0;
-            OrderState state = active != null ? orderManager.GetState(active) : OrderState.Available;
+            OrderDefinition order = ResolveOrder(_syncedActiveOrderIndex.Value);
+            int progress = order != null ? orderManager.GetProgress(order) : 0;
+            OrderState state = order != null ? orderManager.GetState(order) : OrderState.Available;
 
             if (_syncedActiveOrderProgress.Value != progress)
             {
@@ -471,6 +486,8 @@ namespace Shiftworks.Multiplayer
             if (_syncedActiveOrderState.Value != state)
             {
                 _syncedActiveOrderState.Value = state;
+                Debug.Log($"[Shiftworks][MP] SERVER_ORDER_STATE_UPDATED — sipariş='{order?.OrderName}', " +
+                    $"yeni durum={state}, ilerleme={progress}.");
             }
         }
 
@@ -562,9 +579,7 @@ namespace Shiftworks.Multiplayer
             // about yet (F8 test money), so the shared balance always reflects whatever the
             // host's own authoritative EconomyManager currently holds — this also picks up
             // an order's reward the moment NetworkItemInteractionBridge.RequestDeliver credits
-            // it host-side, with no extra wiring here. The active-order index/progress/state
-            // are polled the same way so they clear/advance correctly regardless of whether
-            // packing/delivery happened via this bridge's own request or the host's local E-press.
+            // it host-side, with no extra wiring here.
             if (IsServer)
             {
                 if (economyManager.Balance != _syncedBalance.Value)
@@ -572,8 +587,18 @@ namespace Shiftworks.Multiplayer
                     _syncedBalance.Value = economyManager.Balance;
                 }
 
+                // (Stage 11C shipment sync bugfix) STICKY — only ever advances to a genuinely
+                // new Active/ReadyToShip order (IndexOfActiveOrder() returning -1 the instant
+                // THIS order completes is deliberately ignored here). Previously this reset to
+                // -1 the moment an order completed, and HandleActiveOrderIndexChanged
+                // deliberately refuses to apply a -1 (there is no order to point a "cleared"
+                // index at) — so no client ever learned an order had completed; the index
+                // (and therefore every client's last-applied state) stayed frozen at
+                // ReadyToShip forever. PushActiveOrderProgressAndState below still correctly
+                // reports that SAME order's state once it reaches Completed, which is exactly
+                // what needs to reach clients.
                 int currentActiveOrderIndex = IndexOfActiveOrder();
-                if (currentActiveOrderIndex != _syncedActiveOrderIndex.Value)
+                if (currentActiveOrderIndex >= 0 && currentActiveOrderIndex != _syncedActiveOrderIndex.Value)
                 {
                     _syncedActiveOrderIndex.Value = currentActiveOrderIndex;
                 }

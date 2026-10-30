@@ -55,6 +55,9 @@ namespace Shiftworks.EditorTools
         [MenuItem("Shiftworks/Setup/39. Add Packing And Shipping Sync To WorkshopMultiplayer Scene")]
         public static void AddPackingAndShippingSyncMenuItem() => AddPackingAndShippingSync();
 
+        [MenuItem("Shiftworks/Setup/40. Add NetworkShipmentPackage To Package Prefab")]
+        public static void AddNetworkShipmentPackageMenuItem() => AddNetworkShipmentPackageToPrefab();
+
         [MenuItem("Shiftworks/Setup/Apply Multiplayer Item Interaction (Prefabs + Scene)")]
         public static void ApplyMultiplayerItemInteraction()
         {
@@ -62,6 +65,54 @@ namespace Shiftworks.EditorTools
             AddItemInteractionToScene();
             AddOutputStorageSync();
             AddPackingAndShippingSync();
+            AddNetworkShipmentPackageToPrefab();
+        }
+
+        /// <summary>
+        /// (Stage 11C bugfix) ShipmentPackage.prefab already has NetworkObject +
+        /// NetworkCarryableItem etc. from menu 34 — this adds the one extra sibling that
+        /// mirrors AssociatedOrder (see NetworkShipmentPackage's own class doc comment for
+        /// why a client's own copy needed this and what broke without it).
+        /// </summary>
+        private static void AddNetworkShipmentPackageToPrefab()
+        {
+            const string packagePrefabPath = "Assets/_Project/Prefabs/Items/ShipmentPackage.prefab";
+            GameObject prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(packagePrefabPath);
+            if (prefabAsset == null)
+            {
+                Debug.LogError("[Shiftworks] Paket prefabı bulunamadı: " + packagePrefabPath);
+                return;
+            }
+
+            if (prefabAsset.GetComponent<NetworkShipmentPackage>() != null)
+            {
+                Debug.Log("[Shiftworks] Paket prefabında NetworkShipmentPackage zaten var, dokunulmadı.");
+                return;
+            }
+
+            if (prefabAsset.GetComponent<NetworkObject>() == null)
+            {
+                Debug.LogError("[Shiftworks] Paket prefabı henüz NetworkObject içermiyor " +
+                    "(önce '34. Add NetworkObject To Item Prefabs' çalıştırılmış olmalı).");
+                return;
+            }
+
+            GameObject root = PrefabUtility.LoadPrefabContents(packagePrefabPath);
+            try
+            {
+                ShipmentPackage package = root.GetComponent<ShipmentPackage>();
+                NetworkShipmentPackage networkPackage = root.AddComponent<NetworkShipmentPackage>();
+                SerializedObject so = new SerializedObject(networkPackage);
+                so.FindProperty("shipmentPackage").objectReferenceValue = package;
+                so.ApplyModifiedProperties();
+
+                PrefabUtility.SaveAsPrefabAsset(root, packagePrefabPath);
+                Debug.Log("[Shiftworks] Paket prefabına NetworkShipmentPackage eklendi (sipariş kimliği senkronu).");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
         }
 
         private static void AddNetworkingToItemPrefabs()

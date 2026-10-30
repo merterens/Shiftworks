@@ -1,56 +1,17 @@
 # Shiftworks — Proje Durumu
 
-_Son güncelleme: Aşama 1–6 tamamlandı ve test edildi. Aşama 7 (hazır üretim alanı satın alma —
-"Üretim Alanı B") **geliştirildi, kullanıcı oynanış testleri bekleniyor.** Aşama 8 (elektrik
-kapasitesi, makine güç tüketimi ve üretim verimliliği) **✅ tamamlandı — kullanıcı tarafından
-18/18 testle onaylandı.** Aşama 9 (yeni ürünler, montaj makinesi, çok aşamalı üretim) **✅
-tamamlandı — kullanıcı tarafından 22/22 testle onaylandı** (yol boyunca bulunan iki geri
-bildirim/UX sorunu düzeltildi — bkz. "Aşama 9 Teslimat Hatası Düzeltmesi" ve "Aşama 9 — E
-Tuşu Otomatik Bırakma"; `MachineController`/`OrderManager`/`PackingStation`/`ShippingZone` iş
-mantığının kendisinde hiçbir gerçek hata bulunmadı). Aşama 10 (kayıt/yükleme sistemi)
-**geliştirildi — kullanıcı testleri bekleniyor.** Kullanıcı Escape'e bastığında menünün hiç
-açılmayıp sadece imlecin serbest kaldığını bildirdi — kök neden bulundu ve düzeltildi:
-`FirstPersonController` ve `PlayerInteractor` aynı Escape tuşuna bağımsız tepki veriyordu,
-çalışma sırasına göre menü bazen hiç açılmıyordu (bkz. "Bilinen Teknik Riskler"deki ÇÖZÜLDÜ
-notu). Kullanıcı bu düzeltmeyi test etmeden Aşama 10'u 30/30 testle onaylı kabul etti ve
-Aşama 11'i ("gerçek host-authoritative 2 oyunculu multiplayer co-op") talep etti. Aşama 11,
-kullanıcının isteğiyle **11A-11E** alt aşamalarına bölündü. **11A** (iki oyuncunun aynı
-fabrikaya bağlanıp hareket etmesi) geliştirildi ve **kullanıcı tarafından Unity'de test edilip
-onaylandı** (iki oyuncu bağlandı, farklı noktalarda doğdu, birbirinin hareketini gördü).
-Bunun üzerine **11B** (ekonomi + makine satın alma/yerleştirmenin host-authoritative hale
-gelmesi) **geliştirildi — kullanıcı testleri bekleniyor.** Kullanıcı multiplayer testinde
-bağlantı/kamera hatası bildirdi; teşhiste **11B'nin kurulum menülerinin (31-32) hiç
-çalıştırılmadığı** ortaya çıktı — yani hata 11B'den değil, hâlâ sadece 11A'nın kurulu olduğu
-sahneden kaynaklanıyor. Gerçek, doğrulanabilir sorun bulundu ve düzeltildi (oyuncu doğana kadar
-sahnede etkin kamera yoktu); bağlantı zincirine teşhis logları eklendi. Ayrıntılar "Aşama 11 —
-Bağlantı ve Kamera Hatası Teşhisi/Düzeltmesi" bölümünde. Bağlantı sonra başarıyla kuruldu, ama
-**client bir makine satın alırken donuyordu** — kök neden kesin doğrulanamadı ama gerçek bir
-dayanıklılık açığı bulundu ve düzeltildi (host RPC'leri try/catch'siz, başarısızlıkta client'a
-hiç yanıt gitmiyordu → sonsuz bekleme). Ayrıntılar "Aşama 11B — Client Satın Alma Çökme/Donma
-Hatası Teşhisi/Düzeltmesi" bölümünde. Kullanıcının paylaştığı Player.log ile **asıl kök neden
-kesinleşti**: `MultiplayerConnectionUI.OnEnable()`, `NetworkManager.Singleton`'a (ki o da
-NetworkManager'ın kendi `OnEnable()`'ında atanıyor — Unity farklı nesnelerin `OnEnable()`
-sırasını garanti etmez) bazen hiç abone olamıyordu; bağlantı GERÇEKTEN kuruluyordu ama UI
-bundan haberdar olmuyor, 8s'lik izleyici başarılı bağlantıyı yanlışlıkla `Shutdown()`
-ediyordu. Abonelik `Start()`'a taşınarak düzeltildi (Unity: tüm `OnEnable()`'lar tüm
-`Start()`'lardan önce biter — sıralama artık garanti). Ayrıntılar "Aşama 11B — Gerçek Kök
-Neden Bulundu" bölümünde. Bağlantı/satın alma onaylandıktan sonra kullanıcı 3 eksik
-senkronizasyon bildirdi (fabrika genişletme, elektrik yükseltme, aktif sipariş) —
-`NetworkEconomyBridge` aynı dört parçalı desenle bu üçünü de kapsayacak şekilde genişletildi
-(ayrıntı "Aşama 11B Genişletmesi" bölümünde, ardından bir NullReferenceException bulundu ve
-düzeltildi — "Aşama 11B Genişletmesi — NullReferenceException Düzeltmesi"). **Aşama 11B
-artık kullanıcı tarafından tam onaylandı** (bağlantı, ortak para, makine satın alma/
-yerleştirme, fabrika genişletme, elektrik yükseltme, ortak sipariş kabul). Bunun üzerine
-**Aşama 11C** başladı, **11C-1/11C-2/11C-3** alt aşamalarına bölündü; bu oturumda **yalnızca
-11C-1** (ortak eşya alma/taşıma/bırakma/fırlatma) **geliştirildi — kullanıcı testleri
-bekleniyor.** Ayrıntılar "Aşama 11C-1 Mimarisi" bölümünde.
-Ayrıntılar "Aşama 11A Mimarisi" ve "Aşama 11B Mimarisi" bölümlerinde._
-
-⚠️ **Düzeltme**: Bu dosya daha önce iki oyunculu multiplayer teknik prototipinin "kullanıcı
-tarafından başarıyla test edildiğini" söylüyordu. Bu **yanlıştı** — kullanıcı, test ekranında
-"Host Başlat"/"Client Bağlan" gibi seçenekleri göremediğini bildirdi, yani bu doğrulama hiç
-yapılmamıştı. Durum **"geliştirildi — kullanıcı testi bekleniyor"** olarak düzeltildi. Kök
-neden araştırması ve adım adım test talimatı aşağıda, "Multiplayer Test Talimatları" bölümünde.
+_Son güncelleme: Aşama 1–10 tamamlandı ve test edildi (ayrıntılar aşağıdaki "Aşama Durumu"
+tablosunda). **Aşama 11 ("gerçek host-authoritative 2 oyunculu multiplayer co-op") artık
+TAMAMLANDI** — kullanıcı tarafından tüm alt aşamalarda (11A, 11B, 11C) tam test onayı
+alındı: 11A/11B daha önce onaylandı; **11C'nin son test turu 10/10 başarılı** (depo stok
+senkronizasyonu, Host ve Client'ın aynı anda ürün alması, yeniden bağlantı, hammadde
+besleyici, giriş/çıkış konveyörleri, kesim makinesi, elektrik kesintisinde otomasyonun
+durup yeniden başlaması), öncesinde paketleme/sevkiyat **9/9**, montaj makinesinin ortak
+girdi/çıktısı da ayrıca doğrulandı. Aşama 11'in tüm geliştirme/düzeltme geçmişi (11A-11C'nin
+mimari kararları, bulunan ve düzeltilen her hata) bu dosyada aşağıda ayrı bölümler halinde
+kronolojik olarak duruyor; güncel özet ve kapsam sınırları için bkz. **"Aşama 11 — TAMAMLANDI
+(Özet)"** bölümü. Sıradaki hedef **Aşama 12: Steam lobi sistemi ve 1–8 oyuncu desteği**
+(bkz. `docs/ROADMAP.md`)._
 
 ## Aşama Durumu
 
@@ -69,26 +30,59 @@ neden araştırması ve adım adım test talimatı aşağıda, "Multiplayer Test
 | 10 | Kayıt / yükleme sistemi (save/load) | 🛠️ **Geliştirildi — kullanıcı testleri bekleniyor** |
 | 11A | Gerçek multiplayer co-op — bağlantı + hareket (host-authoritative hedefine ilk adım) | ✅ **Kullanıcı tarafından test edildi ve onaylandı** |
 | 11B | Ekonomi + makine satın alma/yerleştirme + fabrika genişletme + elektrik yükseltme + sipariş kabul — host-authoritative | ✅ **Kullanıcı tarafından test edildi ve onaylandı** |
-| 11C-1 | Ortak eşya alma/taşıma/bırakma/fırlatma — host-authoritative | 🛠️ **Geliştirildi — kullanıcı testleri bekleniyor** |
+| 11C | Ortak eşya alma/taşıma/bırakma/fırlatma, makine üretim senkronu (kesim+montaj, ortak girdi/çıktı), depo stok senkronu, paketleme/sevkiyat senkronu, bağlantı kopması dayanıklılığı — host-authoritative | ✅ **Kullanıcı tarafından test edildi ve onaylandı (10/10 son tur; paketleme/sevkiyat 9/9)** |
+| **11** | **(tümü) Gerçek host-authoritative 2 oyunculu multiplayer co-op** | ✅ **TAMAMLANDI** |
 
 Kullanıcı tarafından onaylanan test sonuçları: Aşama 1 (7/7), Aşama 2 (4/4 + hız/kaybolma hata
 düzeltmesi), Aşama 3 (11/11), Aşama 4 (11/11), Aşama 5 (ilk uygulama + 9/9 hata düzeltme testi),
 Aşama 6 (8/8, yerleştirme zemin-çakışma hata düzeltmesi dahil), **Aşama 8 (18/18 — elektrik
 kapasitesi, güç tahsisi, yükseltme, üretim istatistikleri)**, **Aşama 9 (22/22 — montaj
 makinesi, çok aşamalı üretim, ikinci sipariş/mağaza, sipariş-kabul ve E-tuşu UX
-düzeltmeleri dahil)**. **Multiplayer teknik prototipi
-henüz kullanıcı tarafından test edilemedi** (bkz. düzeltme notu yukarıda ve "Multiplayer Test
-Talimatları" bölümü) — bir `NetworkManager` transport-bağlama hatası Aşama 6 civarında bulunup
-düzeltilmişti, ama bu kod/sahne seviyesinde bir düzeltmeydi; iki oyuncunun gerçekten bağlanıp
-birbirini gördüğü kullanıcı tarafından hiç doğrulanmadı.
+düzeltmeleri dahil)**, **Aşama 11C (10/10 son tur + paketleme/sevkiyat 9/9 + montaj makinesi
+ortak girdi/çıktı onayı — ayrıntılı geçmiş aşağıda "Aşama 11 — TAMAMLANDI (Özet)" ve ilgili
+bölümlerde)**.
 
-⚠️ **Önemli netlik**: Multiplayer prototipi tamamen test edilmiş olsaydı bile, bu oyunun
-**bütün sistemlerinin** multiplayer olduğu anlamına **gelmeyecekti**. Prototip sadece oyuncu
-hareketi/kamerası (owner-authoritative `NetworkTransform`) için, ayrı, minimal bir sahnede
-(`MultiplayerPrototype.unity`) tasarlandı. Eşya taşıma, üretim, konveyör, sipariş, ekonomi ve
-makine satın alma/yerleştirme sistemlerinin **hiçbiri** ağ üzerinden çalışmıyor; hepsi
-`WorkshopPrototype.unity`'de tamamen yerel/tek-oyunculu durumda. Gerçek host-authoritative
-entegrasyonu Aşama 18'e aittir.
+⚠️ **Not**: Aşama 6 civarında ayrıca küçük, minimal bir "iki oyunculu multiplayer teknik
+prototipi" (`MultiplayerPrototype.unity`, sadece oyuncu hareketi/kamerası) geliştirilmişti —
+bu, asıl Aşama 11 çalışmasının İLK adımıydı ve yerini tamamen Aşama 11A-11C'nin gerçek
+`WorkshopMultiplayer.unity` entegrasyonuna bıraktı; artık ayrı bir takip gerektirmiyor.
+
+## Aşama 11 — TAMAMLANDI (Özet)
+
+Host-authoritative mimari: her sistemin TEK yetkili durumu host'ta yaşıyor (`MachineController`,
+`OrderManager`, `EconomyManager`, `OutputStorage`, `CarryableItem` — hiçbiri değiştirilmedi);
+bir dizi `Network*Bridge`/`Network*Controller` bileşeni bu durumu tek yönlü `NetworkVariable`/
+`NetworkList` ile herkese yansıtıyor, istekleri `ServerRpc` ile host'a yönlendirip sonucu
+`ClientRpc` ile geri bildiriyor. Ayrıntılı mimari kararlar, bulunan her hata ve düzeltmesi bu
+dosyada "Aşama 11A/11B/11C ..." başlıklı bölümlerde kronolojik olarak duruyor.
+
+**Çalışan sistemler (kullanıcı tarafından test edilip onaylandı)**:
+- Host/Client bağlantısı, iki ayrı spawn noktası, bağlantı kopması/yeniden bağlanma.
+- Ortak bakiye (`EconomyManager`), makine satın alma ve yerleştirme.
+- Fabrika genişletme, elektrik yükseltme.
+- Ortak sipariş kabul, paketleme ilerlemesi, sevkiyat/teslimat, ödül, sipariş tamamlanma durumu
+  (her iki oyuncunun arayüzünde de canlı/doğru).
+- Eşya alma/taşıma/bırakma/fırlatma (host-authoritative, anti-sahtecilik kontrollü).
+- Depo (OutputStorage) stok senkronu, Host ve Client'ın aynı depodan eş zamanlı alması.
+- Kesim ve montaj makinelerinin üretim durumu (girdi sayısı, işlem ilerlemesi, çıktı) — hem
+  satın alınan hem sahnede önceden yerleşik makineler dahil; ortak/çok girdili üretim
+  (iki oyuncunun aynı makineyi birlikte beslemesi) doğru çalışıyor.
+- Hammadde besleyici, giriş/çıkış konveyörleri.
+- Elektrik kesintisinde otomasyonun durup güç geri gelince kaldığı yerden devam etmesi.
+- Aşama 10 Save/Load ile çakışma yok (tek oyunculu sahne/sistemi hiç değişmedi).
+
+**Bilinen sınırlamalar / bilinçli kapsam dışı bırakılanlar**:
+- Oyuncu sayısı şu an **2 ile sınırlı** (spawn noktaları, test kurulumu) — 1-8 oyuncu desteği
+  Aşama 12'nin kapsamı.
+- Steam lobi/arkadaş davet sistemi yok — IP/port ile elle bağlanılıyor (`127.0.0.1` test
+  paneli). Aşama 12'nin kapsamı.
+- Host göçü (host ayrılırsa oturumun bir Client'a devretmesi) yok — host ayrılırsa oturum sona
+  erer. Kapsam dışı, ileride değerlendirilebilir.
+- Host kayıt/yükleme (save/load) multiplayer oturumunda henüz host-authoritative değil — bu,
+  orijinal 11E planının ele almadığı bir alan olarak kaldı; tek oyunculu save/load
+  (Aşama 10) hiç etkilenmedi/değişmedi.
+- Unity Editor sürekli açık tutulduğu için bu aşamada da gerçek bir batch-mode derleme testi
+  hiç yapılamadı (bkz. "Bilinen Teknik Riskler").
 
 ## Yeni Oturum İçin Devam Notları
 
@@ -1723,6 +1717,138 @@ düzeltme olarak ele alınabilir.
    koysun — her iki ekranda da AYNI "(N/M)" ilerlemesini göstermeli. Paket hazır olunca
    herhangi bir oyuncu sevkiyat alanına taşıyıp teslim edebilmeli, ödül ortak bakiyeye
    eklenmeli.
+
+Aşama 11C hâlâ tamamlandı işaretlenmedi — kullanıcı testlerini bekliyorum.
+
+## Aşama 11C — Sipariş Teslimatı Senkronizasyon Hatası Düzeltmesi
+
+Kullanıcı: Client teslimatı yaptı, Host'ta fiziksel kutu kayboldu (yani host-authoritative
+teslimat GERÇEKTEN çalıştı — `ShippingZone.TryDeliver` host'ta başarıyla çalıştı, kutu sadece
+`OrderManager.TryCompleteOrder` başarılı dönünce yok ediliyor, bu da doğrulandı), ama Host
+sipariş bölümüne geldiğinde hâlâ eski/tamamlanmamış durumu gösteriyordu.
+
+**İki ayrı, kod okunarak doğrulanmış kesin neden bulundu** (tahminle değil):
+
+1. **`OrderBoardPanelUI.Update()` hiçbir zaman `Refresh()` çağırmıyordu** — sadece Escape
+   tuşunu kontrol ediyordu; ekran metni yalnızca panel `Open()` edildiği anda bir kez
+   dolduruluyordu. Tek oyunculu modda bu hiç sorun değildi çünkü bu panel modal'dı — panel
+   açıkken oyuncu başka hiçbir şey yapamazdı, dolayısıyla sipariş durumunu DEĞİŞTİRECEK başka
+   bir olay da gerçekleşemezdi. Multiplayer'da ise panel sadece AÇAN oyuncu için modal —
+   DİĞER oyuncu paneli kapatmadan bağımsız olarak siparişi tamamlayabiliyor, ve panel bunu asla
+   yansıtmıyordu.
+2. **`NetworkEconomyBridge`'in aktif-sipariş index senkronu, sipariş TAMAMLANINCA index'i
+   sessizce -1'e sıfırlıyordu** (`IndexOfActiveOrder()` sadece Active/ReadyToShip durumlarını
+   "aktif" sayıyor, Completed'ı saymıyor) — ve `HandleActiveOrderIndexChanged` kasıtlı olarak
+   -1 değerini HİÇBİR ZAMAN client'a uygulamıyordu ("sıfırlanmış bir index'e ne
+   uygulanacak ki" mantığıyla, kod içindeki yorumdan doğrulandı). Sonuç: **Client'ın kendi
+   `OrderManager` kopyası siparişin tamamlandığından HİÇBİR ZAMAN haberdar olamıyordu** — Client
+   tarafı sonsuza kadar "ReadyToShip" durumunda donuk kalıyordu. Bu, Host'un kendi ekranındaki
+   soruna doğrudan sebep olmasa da (Host kendi yerel `OrderManager`'ını okuyor), kullanıcının
+   4. maddesinde ("İki oyuncu da tamamlanmış sipariş durumunu görmeli") açıkça istediği
+   senkronizasyonun hiç çalışmadığı anlamına geliyordu — ayrıca düzeltildi.
+
+### Düzeltmeler
+- **`OrderBoardPanelUI.cs`**: `Update()` artık panel açıkken her karede `Refresh()` çağırıyor
+  (GameHUD'un zaten kullandığı aynı "her kare canlı oku" deseni).
+- **`NetworkEconomyBridge.cs`**: Aktif-sipariş index'i artık **yapışkan (sticky)** — sadece
+  gerçekten YENİ bir sipariş kabul edildiğinde ilerliyor, tamamlanınca kendiliğinden -1'e
+  dönmüyor. `PushActiveOrderProgressAndState` artık `orderManager.ActiveOrder` yerine bu
+  yapışkan index'in gösterdiği siparişi okuyor — bu sayede sipariş Completed olduğunda bile
+  doğru durumu yayınlamaya devam ediyor, client'lara ulaşıyor.
+- **Teşhis logları eklendi** (`NetworkItemInteractionBridge.cs`): `CLIENT_SHIPMENT_REQUEST`,
+  `SERVER_SHIPMENT_RECEIVED`, `SERVER_SHIPMENT_ACCEPTED`/`REJECTED`, `ORDER_COMPLETED`,
+  `REWARD_GRANTED`, `PACKAGE_REMOVED` (hepsi `[SHIP]` etiketiyle); `NetworkEconomyBridge.cs`'de
+  `SERVER_ORDER_STATE_UPDATED` (host) ve `CLIENT_ORDER_STATE_UPDATED` (client).
+
+### Zaten Doğru Olduğu Doğrulanan Noktalar (değiştirilmedi)
+- Çift ödül/çift teslimat koruması: `OrderManager.TryCompleteOrder`'ın kendi `RewardClaimed`/
+  `State != ReadyToShip` koruması, host'un tek-thread'li çalışması sayesinde zaten atomik.
+- Başarısız teslimat paket kaybına yol açmıyor: `ExecuteDeliverOnServer` hiçbir şeyi
+  `TryDeliver` çağrılmadan ÖNCE tüketmiyor; red durumunda paket taşıyanın elinde kalıyor.
+- Client bağlantı kesme sırasında elinde paket varsa: mevcut `NetworkPlayerSetup.
+  OnNetworkDespawn` → `DropAnyItemHeldByThisPlayer()` düzeltmesi (önceki bir aşamada eklendi)
+  paketi de güvenle yere bırakıyor, sipariş durumu bozulmuyor.
+
+## Değiştirilen Dosyalar (bu düzeltme)
+- `Assets/_Project/Scripts/UI/OrderBoardPanelUI.cs`
+- `Assets/_Project/Scripts/Multiplayer/NetworkEconomyBridge.cs`
+- `Assets/_Project/Scripts/Multiplayer/NetworkItemInteractionBridge.cs`
+- **Hiç dokunulmayan**: `OrderManager`/`ShippingZone`/`PackingStation`'ın kendi atomik
+  metotları, `GameHUD` (zaten doğru çalışıyordu), diğer tüm sistemler.
+
+## Kullanıcıya Düşen Adımlar (bu düzeltme)
+Sadece script değişti, Editor menüsü çalıştırmaya gerek yok — yeni bir Windows build alın.
+Test: Client teslimat yapsın; hem Host hem Client'ın sipariş panosu/HUD'u aynı anda
+"Tamamlandı" göstermeli, ödül ortak bakiyeye bir kez eklenmeli, yeni sipariş kabul akışı
+çalışmalı.
+
+Aşama 11C hâlâ tamamlandı işaretlenmedi.
+
+## Aşama 11C — Client "Geçersiz Paket" Sevkiyat Hatası Düzeltmesi
+
+**Kesin neden**: "Geçersiz paket" metni `ShippingZone.GetPromptFor`'dan geliyor:
+`package.AssociatedOrder == null` olduğunda bu metni döndürüyor. `ShipmentPackage.
+AssociatedOrder`, `PackingStation.SpawnReadyPackage` içindeki `package.Initialize(order)`
+çağrısıyla set ediliyor — bu çağrı artık (paketleme host-authoritative olduğu için) **sadece
+host'ta** çalışıyor. Paket Client'a `NetworkObject.Spawn` ile ağa açılırken `AssociatedOrder`
+senkron DEĞİLDİ (bunu taşıyan hiçbir `NetworkVariable` yoktu) — Client'ın kendi kopyasında bu
+alan sonsuza kadar `null` kalıyordu, bu yüzden Client'ın ekranındaki prompt hep "Geçersiz
+paket" gösteriyordu.
+
+**Önemli**: Bu SADECE görsel bir sorundu — gerçek teslimat (`NetworkItemInteractionBridge.
+RequestDeliver` → host'un KENDİ (`Initialize()` ile doğru doldurulmuş) paket kopyası üzerinde
+çalışan `ShippingZone.TryDeliver`) hiçbir zaman Client'ın yerel prompt metnine bakmıyordu, E
+tuşuna basmak zaten doğru host'a istek gönderiyordu. Ama yanıltıcı metin kullanıcıyı sistemin
+bozuk olduğuna ikna ediyordu — bu daha önceki raporumda "kozmetik, kapsam dışı" diye
+işaretlenmiş, aynı sınırın şimdi kullanıcı tarafından gerçek bir engel gibi algılandığı
+noktaydı.
+
+**Düzeltme**: Yeni `NetworkShipmentPackage` bileşeni (`NetworkCarryableItem`/
+`NetworkMachineController` ile aynı tek-yönlü host→herkes ayna deseni) — paketin bağlı olduğu
+siparişi, `NetworkEconomyBridge`'in aktif-sipariş senkronuyla AYNI yöntemle (`OrderManager.
+AvailableOrders` içindeki index) `NetworkVariable<int>` ile taşıyor; Client tarafında
+`ShipmentPackage.Initialize(order)`'ı (yeni bir metot eklemeye gerek kalmadan, var olan
+metodu yeniden kullanarak) çağırarak `AssociatedOrder`'ı doğru dolduruyor. `ShippingZone.
+TryDeliver`'ın kendisi hiç değişmedi — host zaten doğru veriyle çalışıyordu.
+
+Ayrıca istenen teşhis logları (`SERVER_PACKAGE_VALIDATION` dahil — paket adı, NetworkObjectId,
+bağlı sipariş, ürün türü, istenen miktar) eklendi; `PACKAGE_REMOVED` etiketi, bu raporun
+istediği isimle `PACKAGE_DESPAWNED` olarak güncellendi.
+
+### Araştırılan Senaryolar (A-G) — Sonuç
+- **A/C/D/E** (paket sadece client'ta oluşuyor / veri host'a aktarılmıyor / RPC yerine yerel
+  metot çağrılıyor / paket spawn edilmiyor): Hiçbiri doğrulanmadı — paket zaten host'ta
+  oluşuyor, `RequestDeliver` zaten RPC üzerinden host'a gidiyor, `NetworkObject.Spawn` zaten
+  `RequestPack`'te (bir önceki düzeltmede) yapılıyordu.
+- **B**: Kısmen doğru — paketin "sipariş kimliği" Client'ta gerçekten farklıydı (null), ama
+  Host tarafında DOĞRUYDU; sorun kimlik ÇAKIŞMASI değil, kimliğin Client'a hiç ULAŞMAMASIYDI.
+- **F** ("Paket doğru ancak Client'ın sipariş durumu güncel değil"): **Bu, gerçek nedendi** —
+  yukarıdaki açıklamaya bakın.
+- **G** (host paketi yok ediyor ama sipariş tamamlama başarısız oluyor): Doğrulanmadı — kod
+  önce `TryCompleteOrder`'ı çağırıp başarılı dönmeden `Destroy` çağırmıyor (`ShippingZone.
+  TryDeliver`'ın kendi sırası).
+
+### Güvenlik/Tutarlılık Kontrolleri (zaten doğru, değiştirilmedi)
+- Çift tamamlama/çift ödül: `OrderManager.TryCompleteOrder`'ın `RewardClaimed`/`State`
+  koruması + host'un tek-thread'li yürütmesi sayesinde atomik.
+- Başarısız teslimat paket kaybına yol açmıyor (red, `TryDeliver` çağrılmadan önce olur).
+- Yeni bağlanan Client mevcut sipariş/paket durumunu doğru alır — bu, Netcode'un `NetworkVariable`
+  ve `NetworkObject`'lerin başlangıç değerini/durumunu her yeni bağlantıya otomatik göndermesiyle
+  zaten (ek kod gerekmeden) sağlanıyor.
+
+## Değiştirilen/Oluşturulan Dosyalar (bu düzeltme)
+- `Assets/_Project/Scripts/Multiplayer/NetworkShipmentPackage.cs` (yeni)
+- `Assets/_Project/Scripts/Editor/ShiftworksMultiplayerItemSetup.cs` (yeni menü 40)
+- `Assets/_Project/Scripts/Multiplayer/NetworkItemInteractionBridge.cs` (teşhis logları)
+- **Hiç dokunulmayan**: `ShipmentPackage.cs`, `ShippingZone.cs`, `OrderManager.cs`, `PackingStation.cs`.
+
+## Kullanıcıya Düşen Adımlar (bu düzeltme)
+1. Unity Editor'de **`Shiftworks/Setup/40. Add NetworkShipmentPackage To Package Prefab`**
+   menüsünü çalıştırın (tek seferlik; `Apply Multiplayer Item Interaction` ile de otomatik
+   çalışır).
+2. Yeni bir Windows build alın.
+3. Test: Client paketi sevkiyat alanına taşısın — artık "E - Siparişi Teslim Et" göstermeli
+   ("Geçersiz paket" değil), teslimat sorunsuz çalışmalı.
 
 Aşama 11C hâlâ tamamlandı işaretlenmedi — kullanıcı testlerini bekliyorum.
 

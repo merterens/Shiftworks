@@ -19,6 +19,7 @@ GameObject:
   - component: {fileID: 4262310730533764863}
   - component: {fileID: 1436878609802891686}
   - component: {fileID: 2246020783516173852}
+  - component: {fileID: 8779733041506236137}
   m_Layer: 0
   m_Name: ShipmentPackage
   m_TagString: Untagged
@@ -277,3 +278,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Multiplayer.NetworkCarryableItem
   ShowTopMostFoldoutHeaderGroup: 1
   carryableItem: {fileID: 2783835082975132461}
+--- !u!114 &8779733041506236137
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2941868776273221206}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e7bc0933df9213419100a62ecf1a149, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Multiplayer.NetworkShipmentPackage
+  ShowTopMostFoldoutHeaderGroup: 1
+  shipmentPackage: {fileID: 9197291048541463330}
