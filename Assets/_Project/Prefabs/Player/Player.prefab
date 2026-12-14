@@ -298,6 +298,7 @@ GameObject:
   - component: {fileID: 484640696619612566}
   - component: {fileID: 5631270459408496484}
   - component: {fileID: 2014305577909034144}
+  - component: {fileID: 8375498878382099614}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -384,6 +385,7 @@ MonoBehaviour:
   promptUI: {fileID: 3894965421727982498}
   interactionDistance: 3
   throwForce: 8
+  saveLoadMenuUI: {fileID: 0}
 --- !u!114 &2014305577909034144
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -401,6 +403,27 @@ MonoBehaviour:
   maxPlacementDistance: 6
   validPreviewMaterial: {fileID: 2100000, guid: c441553332bb7ef4a9b47e4d19e97afb, type: 2}
   invalidPreviewMaterial: {fileID: 2100000, guid: c63a5ca314e32ff4c9b68e4edc9240b1, type: 2}
+  debugLogging: 1
+--- !u!114 &8375498878382099614
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4874748468761580265}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4381a0c3c944ece4b81a06cdb7b53b17, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Player.ConveyorPlacementController
+  cameraTransform: {fileID: 4033263168229390889}
+  promptUI: {fileID: 3894965421727982498}
+  maxPointDistance: 10
+  maxRouteLength: 30
+  validPreviewMaterial: {fileID: 2100000, guid: c441553332bb7ef4a9b47e4d19e97afb, type: 2}
+  invalidPreviewMaterial: {fileID: 2100000, guid: c63a5ca314e32ff4c9b68e4edc9240b1, type: 2}
+  cornerVisualPrefab: {fileID: 2947963697016660151, guid: 27db815b095a8f84a92d7e6ae47af522, type: 3}
+  debugLogging: 1
 --- !u!1 &7803599095204001651
 GameObject:
   m_ObjectHideFlags: 0

@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0b7260d5982fc442a578e1ad3280d2e, type: 3}
+  m_Name: StraightConveyorDefinition
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Conveyors.ConveyorDefinition
+  conveyorId: straight_conveyor
+  displayName: "Standart Konvey\xF6r"
+  moduleType: 0
+  moduleLength: 2
+  moduleWidth: 0.6
+  localInputOffset: {x: 0, y: 0, z: 0}
+  localOutputOffset: {x: 0, y: 0, z: 2}
+  costPerUnitLength: 5
+  transportSpeed: 1.5
+  modulePrefab: {fileID: 2667547395765065494, guid: 1cf42d8eab7908942afae305cce65aa8, type: 3}
+  previewPrefab: {fileID: 0}

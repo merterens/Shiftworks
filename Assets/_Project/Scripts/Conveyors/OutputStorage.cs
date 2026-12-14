@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
 using UnityEngine;
@@ -12,7 +13,7 @@ namespace Shiftworks.Conveyors
     /// path, the same reuse pattern already used by MachineController's output collection.
     /// </summary>
     [RequireComponent(typeof(Collider))]
-    public class OutputStorage : MonoBehaviour, IConveyorReceiver, IInteractable
+    public class OutputStorage : MonoBehaviour, IConveyorReceiver, IInteractable, IConveyorConnectable
     {
         [SerializeField] private ItemDefinition acceptedItem;
         [SerializeField] private int capacity = 10;
@@ -74,6 +75,19 @@ namespace Shiftworks.Conveyors
         // CarryableItem back and can track it as the carried item.
         public void Interact(IInteractor interactor)
         {
+        }
+
+        /// <summary>(Stage 13A) IConveyorConnectable — a storage bin is a pure terminal
+        /// sink, so it only ever offers a single Input point (no dedicated marker exists
+        /// today, so this falls back to the bin's own transform); it has no conveyor Output
+        /// (withdrawal is a manual player action, not a belt hand-off).</summary>
+        public IReadOnlyList<ConveyorConnectionPoint> GetConnectionPoints()
+        {
+            return new[]
+            {
+                new ConveyorConnectionPoint($"{GetInstanceID()}:Input", ConnectionPointKind.Input,
+                    transform.position, -transform.forward, false, this),
+            };
         }
     }
 }

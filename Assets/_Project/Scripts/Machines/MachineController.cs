@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Shiftworks.Conveyors;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
@@ -35,7 +36,7 @@ namespace Shiftworks.Machines
     /// first item, so its behavior is pixel-identical to before Stage 9.
     /// </summary>
     [RequireComponent(typeof(Collider))]
-    public class MachineController : MonoBehaviour, IInteractable, IConveyorReceiver, IPowerConsumer
+    public class MachineController : MonoBehaviour, IInteractable, IConveyorReceiver, IPowerConsumer, IConveyorConnectable
     {
         [Header("Recipe")]
         [SerializeField] private RecipeDefinition recipe;
@@ -183,6 +184,29 @@ namespace Shiftworks.Machines
         // IConveyorReceiver: an input conveyor's end-of-belt hand-off arrives here and
         // goes through the exact same guard as a manual player E-press.
         public bool TryAccept(CarryableItem item) => TryAcceptInput(item);
+
+        /// <summary>(Stage 13A) IConveyorConnectable — Output is outputSpawnPoint (the same
+        /// Transform SpawnPendingOutput already uses), present only once that field is
+        /// actually wired. Input has no dedicated marker today (nothing in this class ever
+        /// needed one — a conveyor/player simply calls TryAcceptInput directly), so this
+        /// falls back to the machine's own transform as an approximate placeholder; Stage
+        /// 13C should add a real input-point Transform once connection snapping needs one.</summary>
+        public IReadOnlyList<ConveyorConnectionPoint> GetConnectionPoints()
+        {
+            var points = new List<ConveyorConnectionPoint>(2)
+            {
+                new($"{GetInstanceID()}:Input", ConnectionPointKind.Input,
+                    transform.position, transform.forward, false, this),
+            };
+
+            if (outputSpawnPoint != null)
+            {
+                points.Add(new ConveyorConnectionPoint($"{GetInstanceID()}:Output", ConnectionPointKind.Output,
+                    outputSpawnPoint.position, outputSpawnPoint.forward, outputReceiverBehaviour as IConveyorReceiver != null, this));
+            }
+
+            return points;
+        }
 
         public bool CanInteract(IInteractor interactor) => true;
 

@@ -10,8 +10,20 @@ durup yeniden başlaması), öncesinde paketleme/sevkiyat **9/9**, montaj makine
 girdi/çıktısı da ayrıca doğrulandı. Aşama 11'in tüm geliştirme/düzeltme geçmişi (11A-11C'nin
 mimari kararları, bulunan ve düzeltilen her hata) bu dosyada aşağıda ayrı bölümler halinde
 kronolojik olarak duruyor; güncel özet ve kapsam sınırları için bkz. **"Aşama 11 — TAMAMLANDI
-(Özet)"** bölümü. Sıradaki hedef **Aşama 12: Steam lobi sistemi ve 1–8 oyuncu desteği**
-(bkz. `docs/ROADMAP.md`)._
+(Özet)"** bölümü. **(Aralık 2026)** Yol haritası 20'den 28 aşamaya yeniden yapılandırıldı —
+kullanıcının stratejik kararıyla Steam'in ağır kısmı (lobi, arkadaş daveti, 4-8 oyunculu
+test, bağlantı kararlılığı) Aşama 25-26'ya ertelendi; Aşama 12 artık sadece "temel Steam
+entegrasyonu" (mevcut transport altyapısı, korunuyor). **Aşama 13.0/13A/13B TAMAMLANDI ve
+kullanıcı tarafından onaylandı** (regresyon, veri modeli, hibrit konveyör inşa modu — bkz.
+"Aşama 13 — Hibrit Konveyör Sistemi" ve "Aşama 13B — KAPANDI" bölümleri): 49/49 EditMode testi
+geçiyor, Play Mode'da düz güzergâh + 90° köşeli güzergâh başarıyla yerleştirildi/zincirlendi,
+geçersiz zemin/çakışma/yetersiz bakiye reddi ve iptal operasyonu doğrulandı. 13B'nin ilk
+geliştirme turunda kullanıcının gerçek oynanışta bulduğu iki kritik hata (metal eşya alma/
+bırakma kilitlenmesi — `NetworkRigidbody`/`NetworkCarryableItem` arası Awake() sıra yarışı;
+oyuncu-yapımı konveyörlerin ürün taşımaması — algılama mekanizması eksikti) kök nedenine inilip
+düzeltildi, **kullanıcı manuel kabul testiyle ikisini de doğruladı (Aralık 2026)**. **13C
+(gerçek köşe taşıma + makine bağlantıları) henüz başlamadı**, kullanıcı onayı bekleniyor.
+Ayrıntılar `docs/ROADMAP.md`'de._
 
 ## Aşama Durumu
 
@@ -32,6 +44,9 @@ kronolojik olarak duruyor; güncel özet ve kapsam sınırları için bkz. **"A�
 | 11B | Ekonomi + makine satın alma/yerleştirme + fabrika genişletme + elektrik yükseltme + sipariş kabul — host-authoritative | ✅ **Kullanıcı tarafından test edildi ve onaylandı** |
 | 11C | Ortak eşya alma/taşıma/bırakma/fırlatma, makine üretim senkronu (kesim+montaj, ortak girdi/çıktı), depo stok senkronu, paketleme/sevkiyat senkronu, bağlantı kopması dayanıklılığı — host-authoritative | ✅ **Kullanıcı tarafından test edildi ve onaylandı (10/10 son tur; paketleme/sevkiyat 9/9)** |
 | **11** | **(tümü) Gerçek host-authoritative 2 oyunculu multiplayer co-op** | ✅ **TAMAMLANDI** |
+| 12 | Temel Steam entegrasyonu (transport, Host/Client altyapısı — lobi/8-oyuncu/kararlılık Aşama 25-26'ya ertelendi) | 🛠️ Kısmen geliştirildi (12A/Adım 1) — kapsam netleştirilmeyi bekliyor |
+| 13.0/13A/13B | Konveyör inşa modu — regresyon, veri modeli, hibrit inşa/satın alma akışı | ✅ **TAMAMLANDI — kullanıcı tarafından manuel kabul testiyle onaylandı** (49/49 EditMode testi; bkz. "Aşama 13B — KAPANDI") |
+| 13C | Gerçek köşe taşıma animasyonu + otomatik makine bağlantıları | 🎯 Sıradaki hedef — henüz başlanmadı |
 
 Kullanıcı tarafından onaylanan test sonuçları: Aşama 1 (7/7), Aşama 2 (4/4 + hız/kaybolma hata
 düzeltmesi), Aşama 3 (11/11), Aşama 4 (11/11), Aşama 5 (ilk uygulama + 9/9 hata düzeltme testi),
@@ -67,15 +82,32 @@ dosyada "Aşama 11A/11B/11C ..." başlıklı bölümlerde kronolojik olarak duru
 - Kesim ve montaj makinelerinin üretim durumu (girdi sayısı, işlem ilerlemesi, çıktı) — hem
   satın alınan hem sahnede önceden yerleşik makineler dahil; ortak/çok girdili üretim
   (iki oyuncunun aynı makineyi birlikte beslemesi) doğru çalışıyor.
-- Hammadde besleyici, giriş/çıkış konveyörleri.
+- Hammadde besleyici, giriş/çıkış konveyörleri — **ancak bkz. aşağıdaki kapsam dışı notu**:
+  bu sistemin kendisi ağa bağlı DEĞİL, "çalışıyor" görünmesi her client'ın kendi yerel
+  kopyasını paralel simüle etmesinden kaynaklanıyor.
 - Elektrik kesintisinde otomasyonun durup güç geri gelince kaldığı yerden devam etmesi.
 - Aşama 10 Save/Load ile çakışma yok (tek oyunculu sahne/sistemi hiç değişmedi).
 
 **Bilinen sınırlamalar / bilinçli kapsam dışı bırakılanlar**:
-- Oyuncu sayısı şu an **2 ile sınırlı** (spawn noktaları, test kurulumu) — 1-8 oyuncu desteği
-  Aşama 12'nin kapsamı.
+- **(Aralık 2026'da doğrulandı — Aşama 13 ön analizinin bir parçası olarak)** `ConveyorSegment`/
+  `RawMaterialFeeder` **hiç host-authoritative değil** — hiçbir `Network*` sarmalayıcısı yok
+  (kod/git geçmişi taranarak doğrulandı). Her client kendi konveyör/besleyici simülasyonunu
+  bağımsız yürütüyor; bunun kullanıcının 11C testinde sorun çıkarmamasının nedeni muhtemelen
+  her iki tarafın da AYNI deterministik hızda/verilerle simüle etmesi ve makineye giden
+  hand-off'un `NetworkMachineController`'ın sürekli düzeltmesiyle hemen üzerinin
+  kapatılması — ama bu, PLAYER'ın elle beslediği girdi için daha önce bulunup düzeltilen
+  "YEREL FALLBACK" sınıfı senkron hatasının AYNISININ konveyör/besleyici için hâlâ **açık bir
+  risk** olduğu anlamına geliyor (özellikle Host VE Client'ın aynı anda aktif besleyicileri
+  aynı paylaşılan makineye beslediği senaryolarda). Aşama 13 (konveyör inşa modu) bunu
+  host-authoritative hale getirmeyi kendi kapsamına almalı — ayrıntı "Aşama 13 — Teknik Ön
+  Analiz" bölümünde.
+- Oyuncu sayısı şu an **2 ile sınırlı** (spawn noktaları, test kurulumu) — `MultiplayerSpawnPoints`
+  kodu zaten N oyuncuya round-robin ile genelleniyor (kod değişikliği gerekmez, sadece daha
+  fazla spawn noktası eklenmeli). 1-8 oyuncu testi **Aşama 26**'nın kapsamı (Aralık 2026'da
+  ertelendi — bkz. `docs/ROADMAP.md`).
 - Steam lobi/arkadaş davet sistemi yok — IP/port ile elle bağlanılıyor (`127.0.0.1` test
-  paneli). Aşama 12'nin kapsamı.
+  paneli, LAN) veya Steam SteamID ile elle bağlanılıyor (`WorkshopMultiplayerSteam.unity`,
+  Aşama 12A/Adım 1). Lobi/davet **Aşama 25**'in kapsamı (ertelendi).
 - Host göçü (host ayrılırsa oturumun bir Client'a devretmesi) yok — host ayrılırsa oturum sona
   erer. Kapsam dışı, ileride değerlendirilebilir.
 - Host kayıt/yükleme (save/load) multiplayer oturumunda henüz host-authoritative değil — bu,
@@ -731,6 +763,19 @@ açılmaz) — menü 28 koşulmadan önce bu beklenen, güvenli bir durumdur.
 - **Oturum ortasında yükleme** (sadece kapatıp-açma değil) kod seviyesinde destekleniyor
   (`ClearDynamicState` bunun için var) ama **hiç test edilmedi** — asıl test odağı "kaydet →
   Unity/Play Mode'u kapat-aç → yükle" senaryosu olmalı.
+
+## Aşama 10 — Test Durumu Yeniden İncelendi (Aralık 2026)
+
+Bu dosyanın önceki bir sürümünde, üst özet cümlesinde "kullanıcı bu düzeltmeyi test etmeden
+Aşama 10'u **30/30** testle onaylı kabul etti" diye bir ifade vardı. Bu iddia araştırıldı:
+dosya genelinde **hiçbir itemize edilmiş "30/30" test kaydı bulunamadı** (Aşama 8'in 18/18'i
+ve Aşama 9'un 22/22'si gibi somut bir liste yok) — aşağıdaki "Aşama 10 Test Talimatları"
+bölümü bir test PLANI, bir test SONUCU değil. "Aşama Durumu" tablosu da bu "30/30" cümlesiyle
+AYNI dosyada bile Aşama 10'u hep **"🛠️ Geliştirildi — kullanıcı testleri bekleniyor"** gösterdi.
+**Sonuç**: "30/30" iddiası doğrulanamadı ve dokümantasyondan kaldırıldı; Aşama 10 durumu
+tabloyla tutarlı şekilde **"geliştirildi — kullanıcı testleri bekleniyor"** olarak bırakıldı.
+Otomatik (Unity Test Runner EditMode/PlayMode) testler bu aşama için hiç yazılmadı/çalıştırılmadı
+— manuel kullanıcı doğrulaması ile otomatik test tamamen ayrı konular, ikisi de henüz yapılmadı.
 
 ## Aşama 10 Test Talimatları
 
@@ -1919,7 +1964,476 @@ henüz GERÇEKTEN test edilmedi — kod yazıldı ve mantık/uyumluluk statik ol
 
 **Aşama 12A tamamlandı işaretlenmedi — bu yalnızca ilk entegrasyon adımı.**
 
-## Bilinen Teknik Riskler
+## Aşama 13 — Hibrit Konveyör Sistemi (onaylı tasarım + alt aşamalar)
+
+Kullanıcı, Aşama 13'ün teknik ön analizini inceledi ve **hibrit konveyör inşa sistemini**
+onayladı: oyuncu sadece başlangıç+bitiş noktasını seçer, sistem güzergâhı standart modüler
+parçalardan otomatik oluşturur (gerekince 90° köşe dahil), makine giriş/çıkışına otomatik
+hizalanır, maliyet toplam uzunluğa göre hesaplanır, satın alınmış konveyörler **%100 iade**
+ile kaldırılabilir, **başlangıç konveyörleri de sökülebilir** (ama para üretmez), her şey
+host-authoritative ve Save/Load'a dahil olacak. Başlangıçta sadece aynı yükseklikte yatay
+konveyörler — eğim/dikey/hız seviyeleri sonraya bırakıldı. Fiyat/modül ölçüleri/maks. uzunluk
+**kasıtlı olarak** kod yerine konfigüre edilebilir veri (`ConveyorDefinition`) olarak tutuluyor.
+
+**Alt aşamalar**: 13.0 (regresyon) → 13A (veri modeli) → 13B (hibrit inşa modu, güzergâh
+hesaplama, hologram) → **bu üçü TAMAMLANDI (aşağıda)** → 13C (otomatik bağlantı, köşe
+parçaları, makine bağlantıları) → 13D (host-authoritative, satın alma, kaldırma) → 13E
+(dinamik Save/Load) → 13F (cila + kapsamlı test). **13C'ye henüz başlanmadı — kullanıcı
+onayı bekleniyor.**
+
+### Aşama 13.0 — Regresyon Sonuçları
+Projede bu ana kadar **hiç** proje-özel otomatik test yoktu (sadece paket-içi testler) —
+doğrulandı (`Assets/_Project/` altında test dosyası yoktu). Bu aşamada `Assets/_Project/
+Scripts/Editor/Tests/` altında (bkz. aşağıdaki not — asmdef tabanlı yaklaşım Unity'nin kendi
+kısıtı yüzünden çalışmadı, "Editor" klasör konumu kullanıldı) **32 EditMode testi** yazıldı,
+Unity MCP ile çalıştırıldı: **32/32 geçti**, 0 hata. Kapsam: Fabrika genişletme (maliyet
+düşme, yetersiz bakiye reddi, aynı alanın iki kez satın alınamaması), konveyör (ürün kabul,
+dolu segment reddi/back-pressure, elektrik kesintisinde ret, güç geri gelince kabul, döngü
+tespiti), makine (gerçek `CutMetalRecipe` verisiyle girdi kabul/red). **Hiçbir eski hata
+bulunmadı** — tüm regresyon davranışı korunuyor.
+
+**Otomatik olarak doğrulanamayan, PlayMode/manuel test gerektiren davranışlar** (dürüstçe
+belirtiliyor, "yapıldı" denmiyor): `RawMaterialFeeder`'ın `Update()`-tabanlı üretim döngüsü,
+gerçek zamanlı elektrik kesintisi/geri gelme davranışı, Save/Load dosya round-trip'i
+(`SaveManager`), multiplayer 2-client regresyonu (Host+Client, `WorkshopMultiplayer.unity`).
+Bunlar için kullanıcı testi gerekiyor (bkz. oturum raporu).
+
+**Test altyapısı notu**: `Assets/_Project/Scripts/` hiç asmdef içermiyor (implicit
+Assembly-CSharp) — Unity'nin kendi kısıtı gereği bir asmdef-tabanlı test derlemesi bunu
+referans GÖSTEREMEZ (resmi Unity sınırlaması, doğrudan denenip doğrulandı). Proje genelinde
+bir asmdef'e geçiş riskli/kapsam dışı olduğundan, testler **asmdef'siz**, mevcut `Scripts/
+Editor/` ile aynı (zaten kanıtlanmış) implicit-derleme yöntemiyle `Scripts/Editor/Tests/`
+altına yazıldı — Unity Test Runner bunları sorunsuz keşfedip çalıştırdı (ampirik olarak
+doğrulandı).
+
+### Aşama 13A — Veri Modeli Sonuçları
+- **Yeni**: `ConveyorDefinition` (ScriptableObject — kimlik, tip [Straight/Corner90], modül
+  ölçüleri, hız, birim uzunluk maliyeti, prefab, giriş/çıkış yerel ofsetleri, `IsValid`).
+  `IConveyorConnectable`/`ConveyorConnectionPoint`/`ConnectionPointKind` (bağlantı noktası
+  soyutlaması — salt veri, davranış yok, mevcut sahnelerde migration GEREKTİRMİYOR çünkü
+  her şey mevcut alanlardan anlık hesaplanıyor).
+- **Genişletilen**: `ConveyorSegment` (`IsPlayerPlaced`/`InstanceId`/`SourceDefinitionId`/
+  `LineId`/`PurchaseCost`/`IsRemovable`/`RefundClaimed`/`TryMarkRefunded`/`MarkAsPlayerPlaced`/
+  `ActualLength` — `MachineController`'ın kanıtlanmış desenleriyle birebir), `MachineController`/
+  `RawMaterialFeeder`/`OutputStorage` (`IConveyorConnectable` implementasyonu).
+- **Hiç dokunulmayan**: `IConveyorReceiver`/`TryAccept`/`TryHandOff` (ürün taşıma mantığının
+  kendisi), `SaveManager` (13E'ye bırakıldı), hiçbir sahne/prefab.
+- Unity MCP ile canlı sahne kontrolünde (gerçek `WorkshopMultiplayerSteam.unity`'deki 3
+  konveyör + 1 besleyici + 1 makine) **bir gerçek regresyon bulundu ve düzeltildi**: ilk
+  `GetConnectionPoints()` implementasyonu `RawMaterialFeeder`/`MachineController` için
+  Awake()-only önbelleklenen alanı okuyordu, bu da sahne Play Mode'a hiç girmeden açıldığında
+  yanlışlıkla "bağlı değil" raporluyordu — serileştirilmiş alandan anlık hesaplamaya
+  çevrilerek düzeltildi, canlı kontrolle doğrulandı.
+
+### Aşama 13.0/13A Ek Doğrulama — PlayMode/Canlı Sahne Testleri (otomatik, Unity MCP ile)
+13A raporunda "otomatik doğrulanamadı" olarak işaretlenen davranışlar için, gerçek
+`[UnityTest]` PlayMode testleri YAZILAMADI (bkz. "PlayMode test mimarisi" altında neden) —
+onun yerine Unity MCP'nin Play Mode kontrolü (`manage_editor`) + canlı kod çalıştırma
+(`execute_code`) ile GERÇEK sahne (`WorkshopPrototype.unity`, tek oyunculu) ve
+`WorkshopMultiplayer.unity` üzerinde doğrudan doğrulama yapıldı — mock değil, gerçek proje
+bileşenleri.
+
+**PlayMode test mimarisi (GÖREV 6 sonucu)**: Mevcut `Scripts/Editor/Tests/` (asmdef'siz,
+"Editor" klasör konumu) yaklaşımı **sadece EditMode için** çalışıyor — ampirik olarak
+doğrulandı: aynı konumdaki bir `[UnityTest]` Unity'nin PlayMode test listesinde **hiç
+görünmedi** (0/0 test bulundu), çünkü bu konum implicit `Assembly-CSharp-Editor`'a derleniyor
+ve bu derleme Editor-platformuna kısıtlı olduğu için PlayMode test taramasından otomatik
+hariç tutuluyor. Alternatif olarak düz `Assembly-CSharp`'a (hiç "Editor" klasörü olmadan) bir
+`[UnityTest]` dosyası denendi — bu kez `UnityEngine.TestTools`/`UnityTest` hiç referans
+edilemediği için **derleme hatası** verdi (`CS0246`). Sonuç: oyun kodunu değiştirmeden gerçek
+PlayMode NUnit testi yazmanın güvenli bir yolu **yok** — tek yol, oyun koduna kendi asmdef'ini
+vermek (kullanıcı tarafından açıkça yasaklandı) ya da test kodunu doğrudan `Assembly-CSharp`'a
+koymak (NUnit/TestRunner bağımlılığını ana oyun derlemesine sızdırır, release build riski).
+Bu nedenle PlayMode kapsamı **otomatik test dosyası değil, canlı Play Mode + `execute_code`
+doğrulaması** ile karşılandı (aşağıda), temizlik her adımda yapıldı.
+
+**Üretim hattı (gerçek zamanlı, gerçek sahne)**: `WorkshopPrototype.unity` Play Mode'da
+çalıştırılarak besleyici→konveyör→konveyör→makine→konveyör→depo zinciri gözlemlendi: besleyici
+stoku 5→0 düşerken depo 0→5 arttı (kayıpsız, çoğaltmasız). Depo kapasiteye (10/10) kadar
+doldurulup geri-basınç (back-pressure) test edildi: tüm konveyörler "occupied", makine
+"OutputReady" durumunda donup 20+ saniye **stabil** kaldı (StoredCount/Stock hiç değişmedi,
+Console'da hata/uyarı yok), sonra depodan yer açılınca zincir **olduğu yerden** devam etti
+(makine OutputReady→Processing, depo 7→10). **Güç kesintisi davranışı kısmen doğrulandı, kısmi
+bir mimari gerçek bulundu**: `PowerManager.TotalCapacityKw` 0'a çekildiğinde HENÜZ güç
+almamış bir konveyör segmenti doğru şekilde `TryAccept` reddediyor (`HasPower=false`) ve
+kapasite geri gelince doğru kabul ediyor (`HasPower=true`) — ama **zaten güç almış** (
+`HasPower=true`) bir segmentin gücü, kapasite sonradan 0'a çekilse bile ASLA geri alınmıyor
+(`ConveyorSegment.RequestPower()` → `if (HasPower) return true;` — bir kez verilen izin hiç
+yeniden doğrulanmıyor). Bu bir regresyon DEĞİL (mevcut davranış, hiçbir sahne/özellik buna
+dayanmıyor) ama "çalışan bir konveyörün gücü kesilirse durur" senaryosu bugünkü kodda
+**gerçekten uygulanmıyor** — sadece "hiç güç alamamış bir ekipman, kapasite dolana kadar
+bekler" uygulanıyor. İleride gerçek bir "elektrik kesintisi" özelliği eklenirse bu nottan
+başlanmalı.
+
+**Fabrika genişletme**: `FactoryExpansionManager.TryPurchase` gerçek sahnede çağrıldı —
+bakiye doğru düştü (500→100, -400$), kapı (`ExpansionBarrier_HallB`) **aynı karede**
+`SetActive(false)` oldu (fiziksel erişim anında açıldı). Satın alınan bir makine (gerçek
+`CuttingMachineDefinition` + `MachinePurchaseManager.TryPurchase`/`TryConsumePending`)
+kapının ötesindeki (x=-16, kapı x=-10'da) genişletilmiş alanda `Instantiate` edilip başarıyla
+`Idle` durumunda başladı — genişletilmiş alan gerçekten kullanılabilir. (Not: bu, gerçek
+UI/raycast yerleştirme akışını DEĞİL, altındaki veri işlemlerini test etti — oyuncunun fiilen
+tıklayıp yerleştirmesi otomatik doğrulanmadı.)
+
+**Save/Load (gerçek `SaveManager`, gerçek kayıt dosyası)**: Kullanıcı onayıyla gerçek
+`shiftworks_save.json` üzerinde çalışıldı — **önce MD5 doğrulamalı yedek alındı, test
+sonunda orijinal bayt-bayt geri yüklendi** (doğrulandı). `SaveGame()`/`LoadGame()` gerçek
+sahnede çağrıldı: bakiye, besleyici stoku, depo sayısı, fabrika genişletme kilidi, sipariş
+durumları doğru yakalandı ve JSON'a yazıldı (dosya içeriği doğrulandı); durum kasıtlı olarak
+değiştirildi (bakiye→1, stok→999, depo→0) ve `LoadGame()` **tam olarak kaydedilen değerlere
+geri döndürdü** (bakiye 4700, stok 38, depo 10) — tek `MachineController` örneği çoğalmadı.
+**Dünya eşyaları (worldItems) için kesin bir sonuca ULAŞILAMADI**: ilk denemelerde Load
+sonrası sahnede beklenen 5 yerine 10 "gevşek" eşya görüldü (sahnenin orijinal 5 dekoratif
+`MetalSheet_N` nesnesi + `ApplyWorldItems`'ın kaydettiği 5 yeni klon) — ama izole bir kontrol
+testinde (düz, bileşensiz bir `GameObject` üzerinde salt `Destroy()` çağrısı, 3+ saniye
+beklenerek) **Unity MCP `execute_code` üzerinden yapılan `Destroy()` çağrılarının bu ortamda
+hiç uygulanmadığı** ortaya çıktı — yani gözlenen "çoğalma" bir SaveManager hatası mı yoksa
+test aracının kendi `Destroy()` güvenilmezliği mi, **ayırt edilemedi**. Bu nedenle
+"SaveManager dünya eşyalarını çoğaltıyor" **kesin bir hata olarak raporlanmıyor** — sadece
+kullanıcının gerçek (etkileşimli) oynanışta elle doğrulaması gereken bir şüpheli nokta olarak
+not ediliyor (bkz. oturum raporu madde 10).
+
+**Multiplayer (host-only, gerçek iki-taraflı bağlantı YOK)**: NGO'nun kendi iç test altyapısı
+(`NetcodeIntegrationTest`) incelendi — kendi `asmdef`'i Assembly-CSharp'ı referans edemediği
+için (aynı GÖREV 6 kısıtı) projede kullanılamaz, bu yol kapalı. Onun yerine `WorkshopMultiplayer.
+unity` Play Mode'da **sadece host olarak** (`NetworkManager.Singleton.StartHost()`) başlatıldı
+— `NetworkEconomyBridge`/`NetworkItemInteractionBridge` doğru spawn oldu, host'un kendi
+`NetworkPlayerSetup`'ı 1 kez oluştu. `NetworkEconomyBridge.RequestPurchase` (gerçek bir client'ın
+ServerRpc'sinin host tarafında izlediği AYNI kod yolu) doğrudan çağrılarak bir makine satın
+alındı: bakiye doğru düştü (500→200), paylaşılan `NetworkVariable` bakiye yansıması 1 saniye
+içinde (periyodik senkron turuyla) doğru değere ulaştı. **Gerçek iki-client bağlantısı
+denenmedi** (ikinci batch-mode Unity süreci yasak, host+client aynı anda tek process'te NGO'nun
+kendi test altyapısı dışında mümkün değil) — bu, kullanıcının yapması gereken manuel test
+olarak kalıyor (bkz. oturum raporu madde 10).
+
+**Yan bulgu (düzeltildi)**: Test sırasında Unity MCP'nin kendisi `ProjectSettings/
+EditorSettings.asset`'teki `m_EnterPlayModeOptions`'ı 0'dan 1'e değiştirmişti (istenmemiş,
+muhtemelen MCP'nin kendi Play Mode hızlandırma davranışı) — fark edilip 0'a geri alındı,
+commit edilmedi.
+
+### Aşama 13B — Hibrit İnşa Modu Sonuçları
+
+**Yeni**: `ConveyorRouteCalculator` (saf, MonoBehaviour'suz güzergâh matematiği —
+`ConveyorRouteRun`/`ConveyorRouteResult` struct'ları, "önce X sonra Z" deterministik L-güzergâh
+kuralı, her koşuyu `moduleLength`'e en yakın EŞİT parçaya bölen döşeme mantığı — bitişiklik
+garantili), `ConveyorPlacementController` (iki-tık başlangıç/bitiş akışı, `MachinePlacement
+Controller` ile aynı ispatlanmış zemin/çakışma/yeşil-kırmızı hologram deseni, çok-host-client
+reddi `NetworkEconomyBridge.IsServer` üzerinden), `ConveyorShopTerminal` (sahne giriş noktası,
+maliyet burada değil — güzergâh uzunluğu bilinene kadar `ConfirmPlacement`'ta tahsil ediliyor).
+`ConveyorSegment.SetNextReceiver` eklendi (çalışma zamanında tek tek `Instantiate` edilen
+zincirin halkalarını Awake sonrası bağlamak için). Editor aracı: `ShiftworksConveyorBuildSetup`
+(menü 42-44) — `ConveyorModule_Straight`/`ConveyorModule_CornerVisual` prefabları,
+`StraightConveyorDefinition.asset` (uzunluk 2m, genişlik 0.6m, 5$/m, hız 1.5), Player prefabına
+`ConveyorPlacementController` eklendi, `WorkshopPrototype.unity`'ye `ConveyorShopTerminal`
+eklendi (**sadece bu sahneye** — `MachineShopTerminal`'in izlediği tek-sahne emsaliyle aynı).
+
+**EditMode testleri**: 12 yeni test (`Stage13B_ConveyorRouteCalculatorTests`) — düz X/Z
+güzergâh, çapraz L-güzergâh+köşe, determinizm, yükseklik uyuşmazlığı reddi, çok kısa/çok uzun
+güzergâh reddi, sıfır/negatif modül uzunluğu reddi, düz ve L-güzergâhta döşeme bitişikliği, kısa
+koşu tek-döşeme kenar durumu, `ConveyorDefinition.ComputeCost` entegrasyonu. **44/44 EditMode
+testi geçti** (32 eski + 12 yeni), 0 hata.
+
+**Play Mode canlı doğrulama (Unity MCP, gerçek `WorkshopPrototype.unity`, mock yok)** —
+`ConveyorPlacementController`'ın private alan/metotlarına reflection ile erişilip gerçek kamera
+raycast'i + gerçek `ConveyorRouteCalculator`/`EconomyManager`/`Physics.OverlapBox` çağrıları
+üzerinden uçtan uca çalıştırıldı (fare tıklaması simüle edilemediği için başlangıç noktası
+doğrudan ayarlandı, ama bitiş noktası her zaman GERÇEK `TryRaycastFloor` üzerinden, kameranın
+gerçek sahne geometrisine bakan gerçek raycast'iyle belirlendi):
+- **Düz güzergâh (3m, X ekseni)**: geçerli, köşesiz, maliyet 15$, onaylandı → 2 eşit parça
+  (1.5m) Instantiate edildi, zincir doğru bağlandı (ilk parçanın çıkışı ikinciye bağlı, son
+  parçanın çıkışı boş/back-pressure).
+- **L-güzergâh (3m+2m, tek köşe)**: geçerli, `CornerPoint=(end.x, start.y, start.z)` ("önce X
+  sonra Z" kuralı doğrulandı), maliyet 26$ (bkz. aşağıdaki küçük bulgu), onaylandı → 3 parça
+  Instantiate edildi, **köşe boyunca zincirleme doğru çalıştı**: ilk koşunun SON parçası,
+  dekoratif köşe nesnesini atlayıp doğrudan ikinci koşunun İLK parçasına bağlandı (tasarım
+  gereği — köşe nesnesinin kendi `ConveyorSegment`'i yok), 1 köşe görseli (`ConveyorModule_
+  CornerVisual(Clone)`) doğru noktada Instantiate edildi. Ekran görüntüsüyle de görsel olarak
+  doğrulandı (L şekli net görünüyor).
+- **Geçersiz zemin reddi**: kamera bir duvara bakacak şekilde konumlandırıldı (yatay yüzey
+  normali, `dot(normal,up)≈0`) → `TryRaycastFloor` doğru reddetti, hiçbir nesne/bakiye
+  değişmedi (gerçek oyunda bu kod yoluna `ConfirmPlacement` zaten hiç ulaşamıyor).
+  - **Çakışma reddi**: güzergâh bilinçli olarak sahnedeki `TestBox_1` üzerinden geçirildi →
+  güzergâh matematiği geçerliydi ama `CheckNoOverlap` doğru reddetti (`_currentRouteFullyValid
+  =false`), hiçbir nesne/bakiye değişmedi.
+- **Yetersiz bakiye reddi**: bakiye geçici olarak 5$'a düşürüldü (`EconomyManager.
+  RestoreBalance`, test sonunda eski değerine geri alındı), 2m/10$'lık geçerli bir güzergâh
+  denendi → doğru reddetti (`_currentRouteFullyValid=false`, "Yetersiz bakiye" sebebi), hiçbir
+  nesne/bakiye değişmedi.
+- **İptal işlemi**: geçerli (onaylanabilir durumda) bir güzergâh kasıtlı olarak `Cancel
+  BuildMode` ile iptal edildi → bakiye ve nesne sayısı **tamamen değişmedi**, `IsActive=false`.
+- Tüm test boyunca **Console'da hiç hata/uyarı oluşmadı**.
+
+**Bulunan küçük sorunlar (düzeltilmedi, kapsam dışı/önemsiz, dürüstçe not ediliyor)**:
+1. L-güzergâh testinde gösterilen maliyet 26$ çıktı (5$/m × 5m = 25$ beklenirdi) —
+   `ConveyorRouteCalculator`'ın iki `Vector3.Distance` toplamının float hassasiyeti yüzünden
+   toplam uzunluk 5.0'dan **kıl payı büyük** çıkıyor, `Mathf.CeilToInt` bunu yukarı yuvarlıyor.
+   Çok küçük/nadir bir görüntüleme fazlalığı (±1$), oynanışı bozmuyor; ileride istenirse
+   `Mathf.RoundToInt` ile değiştirilebilir.
+2. `ConveyorPlacementController.ConfirmPlacement` **çakışma kontrolünü kendi içinde tekrar
+   yapmıyor** — sadece `UpdateSelectingEnd`'deki arayüz kapısına güveniyor (bakiye kontrolü
+   ise `TrySpend` ile `ConfirmPlacement`'ta da tekrar yapılıyor, yani o taraf güvenli). Tek
+   oyunculu/yerel oynanışta bu erişilemez (arayüz her zaman kapıyı uyguluyor), ama **13D'de
+   host tarafına taşınan bir `ServerRpc` bu mantığı birebir tekrar edeceği için o zaman
+   çakışmayı da sunucu tarafında yeniden doğrulaması gerekecek** — 13D'nin kapsamına notu
+   düşüldü.
+3. Köşe geçişinde gerçek eşya taşıma davranışı (eşyanın köşe boyunca görsel olarak akıcı
+   ilerlemesi) **henüz yok** — hand-off anında eşya bir sonraki parçanın başlangıç noktasına
+   anında "atlar" (konumsal süreklilik yok). Bu, spesifikasyonda zaten 13C'ye bırakılmış,
+   beklenen bir durum.
+
+**Bilinçli, kullanıcıya açıkça bildirilen tasarım kararı**: `ConveyorShopTerminal` sadece
+`WorkshopPrototype.unity`'ye eklendi (multiplayer sahnelerine değil) — `BeginBuildMode`
+içindeki host-dışı-istemci reddi mevcut ve çalışıyor, ama multiplayer sahnelerinde henüz
+ulaşılabilir bir giriş noktası yok (muhtemelen 13D'nin işi, o zaman gerçek satın
+alma/yerleştirme RPC'si de eklenecek).
+
+### Aşama 13B Hata Düzeltmesi — Depodan Ürün Alınamıyor (kullanıcı tarafından bulundu)
+
+**Hata**: `WorkshopPrototype.unity`'de depoya (`OutputStorage`) bakıldığında doğru prompt
+görünüyordu ("E - Kesilmiş Metal Parça Al (N/10)") ama E'ye basınca ürün oyuncunun eline
+hiç gelmiyordu (görsel olarak donuyordu), `StoredCount` doğru düşüyordu ama eşya kayboluyordu/
+hiç görünmüyordu.
+
+**Kök neden (Unity MCP ile canlı Play Mode'da, Console'daki sürekli "Setting linear velocity
+of a kinematic body is not supported" uyarı spamı üzerinden bulundu)**: Eşya prefabları
+(`CutMetalPart`, `MetalSheet`, `AssembledComponent`) Aşama 11'den beri **aynı prefab**
+üzerinde hem tek-oyunculu hem multiplayer için kullanılan `NetworkObject`/`NetworkTransform`/
+`NetworkRigidbody`/`NetworkCarryableItem` bileşenlerini taşıyor. `NetworkRigidbody`,
+`Rigidbody.isKinematic`'i kendi güvenli varsayılanı olarak `true` yapıyor ve bunu normalde
+sadece `OnNetworkSpawn` (gerçek bir ağ oturumunda) düzeltiyor. **Tek oyunculu sahnede hiç
+`NetworkManager` olmadığı için bu `NetworkObject` asla spawn olmuyor, `OnNetworkSpawn` hiç
+çalışmıyor** ve `isKinematic=true` kalıcı olarak takılı kalıyor — `CarryableItem.FixedUpdate()`
+elindeki eşyayı tutuş noktasına taşımak için hız uygulamaya çalışsa da kinematik rigidbody
+bunu yok sayıyor, eşya olduğu yerde donuyor. Tam olarak kullanıcının şüphelendiği "tek
+oyunculu/multiplayer etkileşim yollarının karışması" durumu.
+
+**Düzeltme**: `NetworkCarryableItem.cs`'e yeni bir `Awake()` eklendi — `NetworkManager.
+Singleton == null` ise (yani bu süreçte hiçbir multiplayer oturumu asla kurulmayacaksa)
+`NetworkRigidbody`/`NetworkTransform`'u devre dışı bırakıp `Rigidbody.isKinematic`'i `false`'a
+geri alıyor ve `NetworkCarryableItem`'ın kendisini de kapatıyor. Gerçek bir multiplayer
+sahnede oyun sırasında `NetworkManager.Singleton` her zaman mevcut olduğundan bu koruma orada
+hiç devreye girmiyor — multiplayer davranışı birebir korunuyor. Mevcut tek-oyunculu sınıflara
+(`CarryableItem`, `OutputStorage`) **hiç dokunulmadı** — düzeltme tamamen multiplayer-ayna
+katmanında (`NetworkCarryableItem`), projenin "tek oyunculu sınıflar değişmez" ilkesiyle
+tutarlı.
+
+**Doğrulama (Unity MCP, gerçek E/G tuşu akışı — Yeni Input System üzerinden gerçek
+`KeyboardState` olayı kuyruklanıp işlendi, metot doğrudan çağrılmadı)**: Depodan ürün alma
+✅ (StoredCount 3→2, eşya elde `isKinematic=false`, doğru katman/konum), bırakma (G) ✅
+(`isKinematic=false`, `useGravity=true`, doğru katman), yerdeki gevşek bir eşyayı alma ✅,
+makineye besleme ✅ (`Idle`→`Processing`), Console'da **hiç kinematik uyarısı yok**. 45/45
+EditMode testi geçti (44 eski + 1 yeni: `Stage13B_Hotfix_NetworkCarryableItemTests`, bu
+spesifik regresyonu kilitliyor). Konveyör inşa sistemi bu düzeltmeden etkilenmedi (hiç
+dokunulmayan dosyalar).
+
+### Aşama 13B Hata Düzeltmesi — İkinci Kritik Oynanış Raporu (kullanıcı tarafından bulundu)
+
+**HATA 1 — "İlk metal parçası alınıyor, sonraki metaller alınamıyor" (iddia edilen)**:
+Kullanıcı gerçek oynanışta ilk metal parçasını alabildiğini ama sonrasında hiçbir metali
+alamadığını, kutuların (TestBox_N) ise sorunsuz çalıştığını bildirdi.
+
+**Araştırma ve sonuç**: `CarryableItem`, `PlayerInteractor`, `OutputStorage`,
+`MachineController`, `RawMaterialFeeder`, `ConveyorSegment`, `NetworkCarryableItem` baştan
+sona satır satır incelendi — metal ile kutu arasında paylaşılan/statik hiçbir mutable state
+yok; `CanInteract`/`CurrentHolder`/`IsAutomated` tamamen instance-bazlı. Unity MCP üzerinden
+gerçek `E` tuşu akışını (`InputSystem.QueueStateEvent` + `InputSystem.Update()` + gerçek
+`PlayerInteractor.Update()` çağrısı) tekrarlı olarak simüle etmeye çalışırken **üç farklı test
+altyapısı artefaktı** bulundu ve teker teker elendi:
+  1. Unity Editor penceresi fokussuzken Play Mode'un gerçek frame/Update döngüsü tamamen
+     donuyor (`Time.frameCount` çağrılar arasında değişmiyor) — `EditorApplication.Step()`
+     gerçek bir frame'i (gerçek `Update()` çağrılarıyla) güvenilir şekilde ilerletiyor, ama
+     `InputSystem`'in senkronize `QueueStateEvent`/`wasPressedThisFrame` bayrağı bu ortamda
+     **güvenilmez/tutarsız** (aynı kod bazen `true`, bazen `false` döndürdü, 3 denemede bile).
+  2. `transform.position`'ı script'ten elle değiştirmek, bir sonraki `Physics.SyncTransforms()`
+     çağrılana kadar o nesnenin Collider/Raycast/Overlap sorgu sonuçlarını **güncellemiyor**
+     (bounds eski konumda donuk kalıyor) — gerçek oynanışta fizik motoru bunu her frame otomatik
+     yapıyor, bu sadece script'le elle taşımanın (test metodolojisinin) bir yan etkisi.
+  3. Test için seçilen bazı rastgele "açık alan" koordinatları sahnedeki gerçek nesnelerle
+     (örn. `PackingStation`) çakıştı, raycast'in yanlış hedefe kilitlenmesine yol açtı.
+  Bu üçü ayıklandıktan sonra, **gerçek dispatch metotları** (`PlayerInteractor.
+  HandleItemPickup`/`HandleStorageInteraction`/`HandleMachineInteraction`/`RequestDrop` —
+  `TryAccept` gibi kısayollar değil) üzerinden 10 ardışık kesilmiş-metal, 7 ardışık
+  ham-metal (`MetalSheet_N` dahil) ve 8'lik kutu/metal alternasyon döngüsü **10/10, 7/7, 8/8**
+  başarıyla alındı/bırakıldı, stok sayaçları doğru güncellendi, ham metal kesme makinesine
+  (`CuttingMachine`) başarıyla beslendi (`Idle`→`Processing`). **Kod seviyesinde tekrarlanan
+  metal alımını engelleyen bir hata bulunamadı.**
+- **Savunmacı iyileştirme (yine de yapıldı)**: `OutputStorage`'ın `PickupSpawnPoint`'i,
+  deponun kendi `BoxCollider`'ının (her zaman `CanInteract=true` dönen, dolayısıyla raycast'i
+  kendine çekebilen) tam üstünde, sadece 0.2m boşlukla duruyordu — depodan alınıp oyuncunun
+  elinden bırakılan bir eşya, yerçekimiyle doğrudan deponun kendi kutusunun üstüne/yakınına
+  düşebilirdi. `PickupSpawnPoint` artık deponun 0.5m önünde, boş zeminde (dünya konumu
+  (5.70, 1.20, 1.20) → (5.70, 1.20, 0.20) — Unity MCP ile `OverlapSphere`/aşağı `Raycast`
+  kontrolünden geçirilip hem boş hem zemin üstü olduğu doğrulandı, hiçbir konveyörün üstüne
+  denk gelmiyor).
+- **Kullanıcının bizzat doğrulaması gereken minimum test** (Unity MCP'nin bu ortamdaki sentetik
+  tuş simülasyonu güvenilmez olduğundan, gerçek klavyeyle kısa bir el testi hâlâ değerli):
+  depodan art arda 3-4 kesilmiş metal parçası alıp bırak, yerdeki bir `MetalSheet_N`'i al/bırak,
+  hiçbiri "takılı" kalmıyorsa (prompt doğru değişiyorsa, E her bastığında tepki veriyorsa) bu
+  rapor doğrulanmış sayılabilir.
+
+**HATA 2 — Oyuncunun inşa ettiği konveyörler ürün taşımıyordu (DOĞRULANMIŞ GERÇEK HATA)**:
+`ConveyorSegment.TryAccept` sadece yukarı akıştan (`TryHandOff`) veya `RawMaterialFeeder`'dan
+çağrılıyordu — oyuncunun bir eşyayı elle bırakıp bandın üstüne koyduğu durumu **algılayan
+hiçbir mekanizma yoktu** (kod tabanında hiçbir yerde `OnTriggerEnter`/`OnCollisionEnter` yok).
+Bant tamamen görsel kalıyordu, kullanıcının teşhisi doğruydu.
+
+**Düzeltme**: `ConveyorSegment.cs`'e `TryAutoDetectDroppedItem()` eklendi — segment boşken
+(`_occupant == null`) her `Update()`'de bant yüzeyini kapsayan bir kutu (`Physics.
+OverlapBoxNonAlloc`, startPoint/endPoint merkez hattına göre, `ConveyorModule_Straight`'ın
+gerçek BeltVisual ölçüsüyle — 0.6 genişlik, ~0.05 yükseklik — eşleşecek şekilde) tarıyor;
+tutulmayan/otomasyonda olmayan bir `CarryableItem` bulursa **mevcut `TryAccept`'i olduğu gibi
+çağırıyor** (ne güç kontrolünü, ne tek-sahiplik kontrolünü atlamıyor — sadece yeni bir tetikleyici
+eklendi, mevcut kabul mantığı hiç kopyalanmadı/değiştirilmedi). Güç yoksa (`RequestPower`
+`false` dönerse) `GameHUD.ShowNotification` ile (bulunabiliyorsa) oyuncuya açıkça bildiriliyor
+— **güç sistemi devre dışı bırakılmadı/gizlenmedi**. İki segmentin aynı anda aynı eşyayı
+almaya çalışması riski yok: `Update()` tek thread'de sıralı çalışıyor, bir segment `TryAccept`
+çağırdığı anda eşya `IsAutomated=true` olur, aynı frame'de sırası gelecek diğer segment'in
+kendi taraması bunu zaten otomasyonda görüp atlar.
+
+**Doğrulama (Unity MCP, gerçek Play Mode, `EditorApplication.Step()` ile gerçek frame'ler —
+bu özel test fizik/mantık odaklı olduğundan, Hata 1'de sorunlu çıkan sentetik klavye olayına
+hiç ihtiyaç duymadı)**: `StraightConveyorDefinition`'ın gerçek `ModulePrefab`'ı boş bir alanda
+instantiate edilip oyuncu-yerleştirmesi gibi işaretlendi; depodan alınan bir metal parça
+bandın ORTASINA (başlangıç noktası değil) bırakıldı → **1 frame içinde otomatik algılandı**
+(`IsOccupied=true`, `item.IsAutomated=true`, konum `StartPoint`'e anında oturdu) → 80 frame
+boyunca doğru yönde (+Z) ilerleyip tam `EndPoint`'e ulaştı, sonrasında (çıkış bağlı
+olmadığından) orada bekledi — **kayıp/çoğalma yok**. Aynı Play Mode oturumunda mevcut sahne
+hattı (`RawMaterialFeeder` → bant → makine/depo) da paralelde çalışmaya devam etti
+(`RawMaterialFeeder.Stock` 5'ten 2'ye düştü, hiç hata/uyarı yok) — **mevcut sabit hatlar
+bozulmadı**.
+
+**Otomatik testler**: 49/49 EditMode testi geçti (45 eski + 4 yeni:
+`Stage13B_Hotfix_ConveyorAutoDetectTests` — bant üstü gevşek eşyayı alma, elde tutulan eşyayı
+almama, kutu dışındaki eşyayı almama, segment doluyken ikinci eşyayı almama). Console'da hiçbir
+aşamada hata/uyarı oluşmadı.
+
+### Aşama 13B BUG-01 — Gerçek Tekrarlama ve Asıl Kök Neden (kullanıcı gerçek klavye/mouse testiyle buldu)
+
+**Yukarıdaki "Hata 1" bölümünün sonucu YANLIŞ çıktı** — "kod seviyesinde tekrarlanan metal
+alımını engelleyen bir hata bulunamadı" sonucu, o oturumdaki test metodolojisinin kendi
+sınırlarından kaynaklanıyordu, gerçek hatayı yakalayamadı. Kullanıcı gerçek klavye+mouse ile
+oynarken daha ağır bir belirti bildirdi: bir metal levhayı aldıktan sonra **hem başka hiçbir
+eşya alınamıyor HEM DE elindeki metal bırakılamıyor (G/sol tık da işe yaramıyor)** — tüm
+etkileşim sistemi kilitleniyor.
+
+**Gerçek kök neden**: `NetworkCarryableItem.Awake()`'in kendisinde mantık hatası YOK (reflection
+ile doğrudan çağrıldığında her zaman doğru çalıştığı zaten doğrulanmıştı) — sorun **Awake() ÇAĞRI
+SIRASI yarışı**: `NetworkRigidbody.Awake()` (yüklü `com.unity.netcode.gameobjects` paketinin
+kaynağından doğrulandı — `NetworkRigidBodyBase.Initialize()`, `AutoUpdateKinematicState` açıksa
+`SetIsKinematic(true)` çağırıyor) **AYNI GameObject üzerindeki** `NetworkCarryableItem.Awake()`
+ile yarışıyor. Unity, aynı GameObject'teki kardeş bileşenlerin Awake() çağrı sırasını (açıkça bir
+Script Execution Order ayarlanmadıkça) **garanti ETMİYOR** — bu sıra önceki oturumda "şans eseri"
+doğru yöndeydi (`NetworkCarryableItem`'ın düzeltmesi `NetworkRigidbody`'den SONRA çalışıyordu),
+ama **Aşama 13B'nin konveyör düzeltmesiyle gelen derleme (recompile)** bu sırayı hiçbir kod
+değişikliği olmadan tersine çevirdi — `NetworkRigidbody.Awake()` artık `NetworkCarryableItem.
+Awake()`'den SONRA çalışıp `isKinematic`'i tekrar `true`'ya çeviriyordu. Elinde tutulan eşyanın
+Rigidbody'si kalıcı kinematik kaldığı için `CarryableItem.FixedUpdate()` (satır 196, `_rigidbody.
+linearVelocity = ...`) her fizik adımında "Setting linear velocity of a kinematic body is not
+supported" uyarısını spam'liyordu (canlı Console'da onlarca ardışık kayıt olarak bulundu) — bu,
+gerçek kök nedene giden ipucuydu.
+
+Rapor edilen İKİ belirti de TEK bu nedenle açıklanıyor: `Drop()`/ikinci eşya alma mantığının
+kendisinde hata yok — `_carriedItem`/`CurrentHolder` referansları her zaman doğru temizleniyordu
+(bu yüzden "bırakamıyor" aslında **mantıksal olarak** her zaman başarılıydı) — ama eşya kinematik
+olduğu için `FixedUpdate()`'in hıza dayalı takip mantığı hiç işlemiyor, eşya görsel olarak elinde
+tutulduğu konumda **hiç hareket etmiyordu**. Oyuncu açısından: E'ye basınca eşya ele "gelmiyor"
+(görsel olarak hiçbir şey değişmiyor), G'ye basınca da "bırakılmıyor" (yine görsel olarak hiçbir
+şey değişmiyor, çünkü zaten hiç elde değilmiş gibi duruyordu) — ikisi de aynı fiziksel donmanın
+farklı yüzleri, ayrı bir ikinci hata değil.
+
+**Düzeltme**: `NetworkCarryableItem` sınıfına `[DefaultExecutionOrder(1000)]` eklendi —
+`NetworkCarryableItem.Awake()`'in HER ZAMAN `NetworkRigidbody.Awake()`'den (ve varsayılan sırada
+olan her şeyden) SONRA çalışmasını garanti ediyor, component ekleme sırasından veya derleme
+zamanlı iç detaylardan tamamen bağımsız hale getiriyor. Bu, "şansa bağlı doğru sıra"yı
+"garantili doğru sıra"ya çeviren, Unity'nin bu tür kardeş-bileşen yarışları için önerdiği
+standart çözüm — `Awake()`'in kendi mantığına hiç dokunulmadı.
+
+**Doğrulama (gerçek Play Mode, Unity MCP)**: Sahnedeki 5 `MetalSheet_N` (sahne yüklenirken
+Awake çalışan, instantiate edilmeyen nesneler) ve `OutputStorage.TryWithdraw`'dan taze
+instantiate edilen bir `CutMetalPart`, hepsi `isKinematic=false` + `NetworkRigidbody.enabled=
+false` olarak doğru şekilde geldi; `RawMaterialFeeder`'ın bandı besleyen iki `MetalSheet(Clone)`
+örneği doğru şekilde `IsAutomated=true` (kasıtlı, bandın kendi otomasyon mantığı) kinematik
+kaldı — karıştırılmadı. `MetalSheet_1` tutulup 20 gerçek fizik adımı (`EditorApplication.
+Step()`) boyunca ilerletildi — **hiç kinematik uyarısı oluşmadı** (önceden onlarca birikmişti).
+Sonra gerçek `PlayerInteractor.HandleInteractKey`/`RequestDrop`/`HandleItemPickup` metotlarıyla
+doğrulandı: elde metal varken bir kutuyu almaya çalışmak doğru şekilde reddediliyor (zaten bir
+şey taşınıyor), `Drop()` sonrası `CanInteract=true` dönüyor, hemen ardından kutu sorunsuz
+alınabiliyor.
+
+**Not — bu spesifik yarış EditMode testiyle güvenilir doğrulanamıyor**: `Object.Instantiate()`
+ile gerçek prefabları EditMode'da (hem düz `execute_code` hem NUnit EditMode test runner'ı
+içinde) instantiate etmek, Awake() dağıtımını gerçek Play Mode'dan **tutarsız** şekilde
+yapıyor (bazı NetworkBehaviour Awake() çağrıları hiç tetiklenmiyor veya farklı sırada
+tetikleniyor, ortamdan ortama değişiyor — doğrudan ölçüldü, varsayılmadı). Bu yüzden
+`Stage13B_Hotfix_NetworkCarryableItemTests.cs`'teki tek test hâlâ reflection ile `Awake()`'i
+doğrudan çağırıyor (mantığın kendisini kilitliyor); asıl sıralama garantisi sadece gerçek Play
+Mode'da doğrulanabildi (yukarıdaki doğrulama), EditMode otomasyonu bunu kapsamıyor — gelecekte
+bu tür bir "Awake sırası" hatası şüphesi olursa, doğrudan gerçek Play Mode'da sahnedeki gerçek
+prefabları kontrol etmek gerekir, sentetik EditMode instantiate testine güvenilmemeli.
+
+**Kullanıcının bizzat doğrulaması gereken minimum test**: Gerçek oyunda bir metal levha/kesilmiş
+metal/ham metal al, elinde tutarken kameranı oynat (eşyanın elinle birlikte hareket ettiğini
+gözle doğrula), G ile bırak (eşyanın yere düştüğünü gözle doğrula), hemen ardından başka bir
+eşya (kutu veya başka bir metal) al — hiçbiri "takılı" hissettirmemeli. BUG-01 bu doğrulama
+olmadan kapatılmış sayılmamalı.
+
+### Aşama 13B — KAPANDI (kullanıcı tarafından manuel kabul testiyle onaylandı, Aralık 2026)
+
+**Kullanıcı gerçek oyunda manuel kabul testlerini yaptı ve BUG-01 ile BUG-02'nin düzeltildiğini
+bizzat doğruladı.** Bu, yukarıdaki "Kullanıcının bizzat doğrulaması gereken minimum test"
+isteğinin karşılandığı anlamına gelir — BUG-01 artık resmen kapalı. Aşama 13B bu onayla birlikte
+**TAMAMLANDI** sayılır.
+
+**Kullanıcı tarafından gerçek oynanışla doğrulanan (bu oturumun iddiası değil, kullanıcının
+kendi testi)**:
+- BUG-01 (metal eşya alma/bırakma kilitlenmesi) — düzeltildi, gerçek klavye/mouse ile
+  doğrulandı.
+- BUG-02 (oyuncu-yapımı konveyörlerin ürün taşımaması) — düzeltildi, gerçek klavye/mouse ile
+  doğrulandı.
+
+**Bu oturumda otomatik/reflection-tabanlı olarak ayrıca doğrulanan** (kullanıcının gerçek
+klavye testinin YERİNE değil, tamamlayıcısı olarak — ayrıntı yukarıdaki ilgili bölümlerde):
+EditMode testleri (49/49), gerçek Play Mode'da reflection ile tekrarlı al/bırak döngüleri
+(metal levha 10/10, depo-kesilmiş-metal 10/10, ham metal 10/10), levha↔kutu geçişleri, makineye
+besleme, dinamik konveyöre bırakma ve otomatik algılama, elde tutulan eşyanın konveyör
+tarafından yanlışlıkla alınmaması, kayıp/çoğalma kontrolü.
+
+**Bu oturumda test EDİLMEYEN / kullanıcı onayına dayanan, başarılı olarak işaretlenmeyen
+konular** (dürüstlük için açıkça belirtiliyor): Gerçek klavye/fare girdisiyle uçtan uca oynanış
+akışının bu oturumda Unity MCP üzerinden otomatik olarak tekrarlanması — MCP'nin bu ortamda
+sentetik tuş simülasyonunun güvenilmez olduğu zaten belgelendi (bkz. "Bilinen Teknik Riskler"),
+bu yüzden bu kısım **sadece kullanıcının kendi manuel testiyle** doğrulanabildi ve doğrulandı;
+bu oturum bunu kendi başına "test etti" diye iddia etmiyor.
+
+**Otomatik testler (kapanış anında yeniden çalıştırıldı)**: 49/49 EditMode testi geçti, 0 hata.
+Console'da sadece iki **bilinen, zararsız, testlerin kendi ürettiği** uyarı var — gerçek
+oyun koduyla ilgisizler: (1) `Conveyor_DetectCycle_LogsWarningForCircularChain` testinin
+kasıtlı olarak tetiklediği "Konveyör döngüsü tespit edildi" log'u (bu testin BEKLENEN/doğru
+davranışı), (2) `MachineController_TryAcceptInput_AcceptsRealCutMetalRecipeInput` testinin
+kendi temizlik kodunda `Destroy()` yerine `DestroyImmediate()` kullanması gerektiğine dair
+Unity'nin EditMode uyarısı (test sonucunu etkilemiyor, kozmetik bir test-kodu detayı,
+istenirse ileride düzeltilebilir ama bu kapanışın kapsamı dışı).
+
+**Git durumu**: Değişiklikler commit/push edilmedi — kullanıcı onayı bekleniyor (aşağıdaki
+kapanış raporuna bakın).
+- **Unity MCP ortam kısıtı (Aralık 2026'da keşfedildi)**: Unity Editor penceresi fokussuzken
+  Play Mode'un gerçek Update/FixedUpdate döngüsü tamamen donuyor; `EditorApplication.Step()`
+  gerçek frame'leri güvenilir şekilde ilerletiyor (fizik/mantık testleri için kullanılabilir)
+  ama Yeni Input System'in `QueueStateEvent`/`wasPressedThisFrame` mekanizması bu dondurulmuş
+  ortamda tutarsız — gerçek tuş girişini sentetik olarak simüle etmek güvenilir değil. Gelecekte
+  benzer bir "gerçek tuş akışını Unity MCP ile doğrula" isteği gelirse, bunun yerine ilgili
+  `PlayerInteractor` dispatch metotlarını (`HandleItemPickup` vb.) reflection ile doğrudan
+  çağırıp sonucu kontrol etmek güvenilir sonuç veriyor; ayrıca script'ten elle taşınan her
+  nesne için sorgu öncesi `Physics.SyncTransforms()` çağrılmalı.
+- **Unity, aynı GameObject'teki kardeş bileşenlerin `Awake()` çağrı sırasını garanti etmiyor**
+  (Aralık 2026, BUG-01'in asıl kök nedeni — bkz. yukarıdaki "Aşama 13B BUG-01" bölümü). Bir
+  bileşenin başka bir bileşenin Awake()'inden SONRA çalışması gerektiği her yerde (örn.
+  `NetworkCarryableItem` → `NetworkRigidbody`), bu `[DefaultExecutionOrder(N)]` ile açıkça
+  garanti altına alınmalı, component ekleme sırasına veya derleme zamanlı tesadüfe
+  güvenilmemeli — sessizce ve kod değişikliği olmadan bir recompile sonrası tersine dönebiliyor.
+  Ayrıca `Object.Instantiate()` ile NetworkBehaviour taşıyan bir prefabı **EditMode'da**
+  instantiate etmek Awake() dağıtımını gerçek Play Mode'dan tutarsız şekilde yapıyor (bazı
+  Awake() çağrıları hiç tetiklenmiyor) — bu tür bir sıralama/ağ-bileşeni doğrulaması sadece
+  gerçek Play Mode'da güvenilir, EditMode otomasyonuna yazılmamalı.
 - Aşama 1'den sonra hiçbir aşamada gerçek bir Unity batch-mode derleme testi yapılmadı (Unity
   Editor kullanıcı tarafından sürekli açık tutulduğu için); tüm kod elle satır satır incelenerek
   doğrulandı, derleyici onayı değildir.

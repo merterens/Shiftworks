@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
 using UnityEngine;
@@ -11,7 +12,7 @@ namespace Shiftworks.Conveyors
     /// never an unbounded spawn loop.
     /// </summary>
     [RequireComponent(typeof(Collider))]
-    public class RawMaterialFeeder : MonoBehaviour, IInteractable
+    public class RawMaterialFeeder : MonoBehaviour, IInteractable, IConveyorConnectable
     {
         [SerializeField] private ItemDefinition feedItem;
         [SerializeField] private int stock = 5;
@@ -74,6 +75,30 @@ namespace Shiftworks.Conveyors
 
         public void Interact(IInteractor interactor)
         {
+        }
+
+        /// <summary>(Stage 13A) IConveyorConnectable — a feeder is a pure source, so it only
+        /// ever offers a single Output point at its spawnPoint; it has no Input. Recomputes
+        /// the connection from the serialized outputReceiverBehaviour field directly (not the
+        /// cached _outputReceiver, only populated in Awake) — same reasoning, and the same
+        /// bug this would otherwise have, as ConveyorSegment.GetConnectionPoints; caught by
+        /// live-checking this exact method against the real scene's RawMaterialFeeder via
+        /// Unity MCP during Stage 13A (it genuinely reported IsConnected=false despite being
+        /// correctly wired, because this scene was never entered into Play Mode this
+        /// session).</summary>
+        public IReadOnlyList<ConveyorConnectionPoint> GetConnectionPoints()
+        {
+            if (spawnPoint == null)
+            {
+                return System.Array.Empty<ConveyorConnectionPoint>();
+            }
+
+            bool outputConnected = outputReceiverBehaviour as IConveyorReceiver != null;
+            return new[]
+            {
+                new ConveyorConnectionPoint($"{GetInstanceID()}:Output", ConnectionPointKind.Output,
+                    spawnPoint.position, spawnPoint.forward, outputConnected, this),
+            };
         }
     }
 }

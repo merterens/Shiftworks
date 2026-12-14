@@ -48,6 +48,7 @@ namespace Shiftworks.Player
         private CharacterController _characterController;
         private FirstPersonController _firstPersonController;
         private MachinePlacementController _machinePlacementController;
+        private ConveyorPlacementController _conveyorPlacementController;
         private IInteractable _currentTarget;
         private CarryableItem _carriedItem;
 
@@ -56,6 +57,7 @@ namespace Shiftworks.Player
             _characterController = GetComponent<CharacterController>();
             _firstPersonController = GetComponent<FirstPersonController>();
             _machinePlacementController = GetComponent<MachinePlacementController>();
+            _conveyorPlacementController = GetComponent<ConveyorPlacementController>();
         }
 
         private void Update()
@@ -234,6 +236,12 @@ namespace Shiftworks.Player
             if (_currentTarget is MachineShopTerminal terminal)
             {
                 HandleShopTerminalInteraction(terminal);
+                return;
+            }
+
+            if (_currentTarget is ConveyorShopTerminal conveyorTerminal)
+            {
+                HandleConveyorTerminalInteraction(conveyorTerminal);
                 return;
             }
 
@@ -423,6 +431,14 @@ namespace Shiftworks.Player
                     _machinePlacementController.BeginPlacement(terminal.Definition, terminal.PurchaseManager);
                 }
             });
+        }
+
+        private void HandleConveyorTerminalInteraction(ConveyorShopTerminal terminal)
+        {
+            if (_conveyorPlacementController != null)
+            {
+                _conveyorPlacementController.BeginBuildMode(terminal.Definition, terminal.EconomyManager);
+            }
         }
 
         private void HandleExpansionTerminalInteraction(FactoryExpansionTerminal terminal)

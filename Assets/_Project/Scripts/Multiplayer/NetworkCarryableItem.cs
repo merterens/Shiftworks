@@ -1,5 +1,6 @@
 using Shiftworks.Items;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 
 namespace Shiftworks.Multiplayer
@@ -21,7 +22,21 @@ namespace Shiftworks.Multiplayer
     /// so without this a client's own held item would stay on its normal layer on THEIR
     /// screen and block their own forward interaction raycast. Pickup/drop/throw REQUESTS
     /// are NetworkItemInteractionBridge's job, not this component's.
+    ///
+    /// (13B hotfix v2) [DefaultExecutionOrder] is load-bearing, not cosmetic: Awake()'s own
+    /// no-NetworkManager guard (below) only works if it runs AFTER NetworkRigidbody.Awake()
+    /// has already forced Rigidbody.isKinematic = true (NetworkRigidbody.Initialize, called
+    /// from its own Awake() — confirmed by reading the installed com.unity.netcode.
+    /// gameobjects package source, not assumed). Unity does NOT guarantee Awake() order
+    /// between sibling components on the same GameObject beyond the order they happen to be
+    /// listed in — in practice this can silently flip after ANY recompile/domain reload, with
+    /// no code change to this file at all. A hard, explicit, very-late execution order is the
+    /// only way to make this correction order-independent instead of lucky. (This is exactly
+    /// what broke after Stage 13B's conveyor hotfix recompiled the project: the item-pickup
+    /// lockup this fixes was reported again afterward even though nothing in this file had
+    /// changed since it was first verified working.)
     /// </summary>
+    [DefaultExecutionOrder(1000)]
     public class NetworkCarryableItem : NetworkBehaviour
     {
         [SerializeField] private CarryableItem carryableItem;
@@ -39,6 +54,49 @@ namespace Shiftworks.Multiplayer
         // layer a particular item prefab might use.
         private int _originalLayer;
         private bool _originalLayerCaptured;
+
+        /// <summary>(13B hotfix) Item prefabs carry NetworkObject/NetworkTransform/
+        /// NetworkRigidbody/NetworkCarryableItem so the SAME prefab works unchanged in both
+        /// single-player and multiplayer scenes (no copy, per this project's "var olan mantık
+        /// kopyalanmaz" rule) — but NetworkRigidbody forces Rigidbody.isKinematic = true as
+        /// its own safe default until OnNetworkSpawn tells it otherwise. A single-player scene
+        /// has no NetworkManager at all, so this NetworkObject is never spawned and
+        /// OnNetworkSpawn never runs — NetworkRigidbody's default stuck forever, silently
+        /// freezing any freshly-instantiated item (e.g. OutputStorage.TryWithdraw's spawned
+        /// instance) in place even though CarryableItem's own CurrentHolder/layer logic
+        /// completed correctly. Disabling the networking components entirely (and undoing
+        /// their one-time Awake-time side effect) the moment we can prove no multiplayer
+        /// session will ever exist in this process restores single-player's original,
+        /// always-dynamic physics — a real multiplayer scene always has NetworkManager.
+        /// Singleton by the time any item is instantiated during actual play, so this guard
+        /// never fires there and every Network* component behaves exactly as before.</summary>
+        private void Awake()
+        {
+            if (NetworkManager.Singleton != null)
+            {
+                return;
+            }
+
+            NetworkRigidbody networkRigidbody = GetComponent<NetworkRigidbody>();
+            if (networkRigidbody != null)
+            {
+                networkRigidbody.enabled = false;
+            }
+
+            NetworkTransform networkTransform = GetComponent<NetworkTransform>();
+            if (networkTransform != null)
+            {
+                networkTransform.enabled = false;
+            }
+
+            Rigidbody rb = GetComponent<Rigidbody>();
+            if (rb != null)
+            {
+                rb.isKinematic = false;
+            }
+
+            enabled = false;
+        }
 
         public override void OnNetworkSpawn()
         {
