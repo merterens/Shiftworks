@@ -103,7 +103,6 @@ namespace Shiftworks.Player
         private bool _currentRouteFullyValid;
         private int _currentCost;
         private string _lastLoggedReason = "";
-        private readonly Collider[] _overlapBuffer = new Collider[8];
 
         // (Stage 13C.7, Section 7: "her frame yeniden mesh oluşturma") Per-slot cache of the
         // tile geometry the primary hologram preview's dynamic mesh was LAST built from —
@@ -137,17 +136,11 @@ namespace Shiftworks.Player
                 return;
             }
 
-            NetworkEconomyBridge bridge = NetworkEconomyBridge.Instance;
-            if (bridge != null && !bridge.IsServer)
-            {
-                if (promptUI != null)
-                {
-                    promptUI.Show("Konveyör inşası şu an sadece host tarafından kullanılabilir.");
-                }
-
-                return;
-            }
-
+            // (Stage 13D.3) The previous "non-host refused entirely" gate is lifted — a remote
+            // client may now build too, just through NetworkConveyorBuildBridge.RequestBuild
+            // instead of calling BuildAndWireChain directly (see ConfirmPlacement). Preview
+            // computation itself (this whole class, up to the moment of confirm) stays 100%
+            // client-local either way, since it never mutates anything.
             if (!definition.IsValid(out string reason))
             {
                 Debug.LogError($"[Shiftworks] Konveyör inşa modu başlatılamadı: {reason}");
@@ -471,7 +464,7 @@ namespace Shiftworks.Player
             return !Physics.Raycast(origin, offset / distance, distance - 0.1f, PlacementLayerMask);
         }
 
-        private bool CheckNoOverlap() => CheckNoOverlap(_currentRoute.Tiles, _startSnap, _endSnap);
+        private bool CheckNoOverlap() => CheckRouteOverlap(_definition, _currentRoute.Tiles, _startSnap, _endSnap);
 
         /// <summary>(Stage 13C.5) Took a tile list parameter instead of always reading
         /// _currentRoute.Tiles so the SAME obstacle/machine/wall/other-conveyor/factory-gate
@@ -488,27 +481,36 @@ namespace Shiftworks.Player
         /// MIDDLE of that same equipment later is still correctly rejected, since every other
         /// tile gets no exemption at all.</summary>
         private bool CheckNoOverlap(IReadOnlyList<ConveyorCurveTile> tiles, ConveyorConnectionPoint? startIgnore = null,
-            ConveyorConnectionPoint? endIgnore = null)
+            ConveyorConnectionPoint? endIgnore = null) => CheckRouteOverlap(_definition, tiles, startIgnore, endIgnore);
+
+        /// <summary>(Stage 13D.3) Promoted to a static, definition-parameterized method so
+        /// NetworkConveyorBuildBridge's host-side build validation can run the EXACT SAME
+        /// overlap rule a local build already did — never a second, possibly-drifting
+        /// reimplementation. Logic itself is unchanged from the pre-13D.3 instance method.</summary>
+        public static bool CheckRouteOverlap(ConveyorDefinition definition, IReadOnlyList<ConveyorCurveTile> tiles,
+            ConveyorConnectionPoint? startIgnore = null, ConveyorConnectionPoint? endIgnore = null)
         {
             Transform startIgnoreTransform = startIgnore.HasValue && startIgnore.Value.Owner is Component startOwner
                 ? startOwner.transform : null;
             Transform endIgnoreTransform = endIgnore.HasValue && endIgnore.Value.Owner is Component endOwner
                 ? endOwner.transform : null;
 
+            Collider[] overlapBuffer = new Collider[8];
+
             for (int tileIndex = 0; tileIndex < tiles.Count; tileIndex++)
             {
                 ConveyorCurveTile tile = tiles[tileIndex];
-                Vector3 center = (tile.Start + tile.End) / 2f + Vector3.up * (_definition.ModuleWidth * 0.1f + OverlapSkin);
+                Vector3 center = (tile.Start + tile.End) / 2f + Vector3.up * (definition.ModuleWidth * 0.1f + OverlapSkin);
                 float tileLength = tile.Length;
 
                 Vector3 halfExtents = new(
-                    Mathf.Max(0.01f, _definition.ModuleWidth * 0.5f - OverlapSkin),
-                    Mathf.Max(0.01f, _definition.ModuleWidth * 0.1f),
+                    Mathf.Max(0.01f, definition.ModuleWidth * 0.5f - OverlapSkin),
+                    Mathf.Max(0.01f, definition.ModuleWidth * 0.1f),
                     Mathf.Max(0.01f, tileLength * 0.5f - OverlapSkin));
 
                 Quaternion rotation = Quaternion.LookRotation(tile.Direction, Vector3.up);
 
-                int count = Physics.OverlapBoxNonAlloc(center, halfExtents, _overlapBuffer, rotation,
+                int count = Physics.OverlapBoxNonAlloc(center, halfExtents, overlapBuffer, rotation,
                     PlacementLayerMask, QueryTriggerInteraction.Ignore);
 
                 // A single-tile route is simultaneously the first AND last tile, so both ignore
@@ -519,7 +521,7 @@ namespace Shiftworks.Player
 
                 for (int i = 0; i < count; i++)
                 {
-                    Transform hitTransform = _overlapBuffer[i].transform;
+                    Transform hitTransform = overlapBuffer[i].transform;
                     bool ignoredByStart = isFirstTile && startIgnoreTransform != null &&
                         (hitTransform == startIgnoreTransform || hitTransform.IsChildOf(startIgnoreTransform));
                     bool ignoredByEnd = isLastTile && endIgnoreTransform != null &&
@@ -717,6 +719,31 @@ namespace Shiftworks.Player
                 return;
             }
 
+            // (Stage 13D.3) When a build bridge exists (multiplayer active), the real spend+build
+            // is always routed through it — including for the host, whose own request executes
+            // synchronously inside RequestBuild (see NetworkConveyorBuildBridge) rather than here,
+            // so every build goes through exactly one code path regardless of who asked for it.
+            // Single-player (bridge == null) falls through to the untouched pre-13D.3 behavior.
+            NetworkConveyorBuildBridge bridge = NetworkConveyorBuildBridge.Instance;
+            if (bridge != null)
+            {
+                Vector3 endPoint = _currentRoute.Tiles[_currentRoute.Tiles.Count - 1].End;
+                var request = new ConveyorBuildRequest
+                {
+                    StartPoint = _startPoint,
+                    EndPoint = endPoint,
+                    ManualCurvatureDegrees = _manualCurvatureDegrees,
+                    ConveyorId = _definition.ConveyorId,
+                };
+
+                bridge.RequestBuild(request, (success, failReason) =>
+                    ShowStatus(success ? "Konveyör hattı host tarafından onaylandı." : $"İnşa reddedildi: {failReason}"));
+
+                Debug.Log($"[Shiftworks] Konveyör inşa isteği host'a gönderildi: start={_startPoint}, end={endPoint}.");
+                EndBuildMode();
+                return;
+            }
+
             if (!_economyManager.TrySpend(_currentCost))
             {
                 // Balance changed between the live check above and this frame (e.g. another
@@ -725,7 +752,7 @@ namespace Shiftworks.Player
                 return;
             }
 
-            BuildAndWireChain(_currentRoute.Tiles);
+            BuildAndWireChain(_currentRoute.Tiles, _currentCost);
 
             Debug.Log($"[Shiftworks] Konveyör hattı yerleştirildi: uzunluk={_currentRoute.TotalLength:0.0}m, maliyet={_currentCost}$, " +
                 $"başlangıçSnap={(_startSnap.HasValue ? _startSnap.Value.Owner.name : "yok")}, bitişSnap={(_endSnap.HasValue ? _endSnap.Value.Owner.name : "yok")}.");
@@ -763,13 +790,34 @@ namespace Shiftworks.Player
                 return;
             }
 
+            // (Stage 13D.3, documented scope cut) The alternative route is a two-leg detour via
+            // a waypoint — networking it would mean additionally transmitting and re-validating
+            // that waypoint, which this stage doesn't implement. A remote client is refused
+            // outright with a clear reason; the HOST may still build one locally exactly like
+            // single-player, and that result IS still pushed to every other client (see
+            // NetworkConveyorBuildBridge.HostBuildChainAndSync) — only the remote-client REQUEST
+            // path is left undone, not the sync.
+            NetworkConveyorBuildBridge bridge = NetworkConveyorBuildBridge.Instance;
+            if (bridge != null && !bridge.IsServer)
+            {
+                ShowStatus("Alternatif rota şu an çok oyunculu modda sadece host tarafından inşa edilebilir.");
+                return;
+            }
+
             if (!_economyManager.TrySpend(alternativeCost))
             {
                 ShowStatus($"Yetersiz bakiye (alternatif rota için gerekli: {alternativeCost} $)!");
                 return;
             }
 
-            BuildAndWireChain(alternative.Tiles);
+            if (bridge != null)
+            {
+                bridge.HostBuildChainAndSync(_definition, alternative.Tiles, alternativeCost, _startSnap, _endSnap);
+            }
+            else
+            {
+                BuildAndWireChain(alternative.Tiles, alternativeCost);
+            }
 
             Debug.Log($"[Shiftworks] Alternatif konveyör rotası yerleştirildi: uzunluk={alternative.TotalLength:0.0}m, maliyet={alternativeCost}$, " +
                 $"başlangıçSnap={(_startSnap.HasValue ? _startSnap.Value.Owner.name : "yok")}, bitişSnap={(_endSnap.HasValue ? _endSnap.Value.Owner.name : "yok")}.");
@@ -779,39 +827,91 @@ namespace Shiftworks.Player
         /// <summary>Shared by ConfirmPlacement and ConfirmAlternativePlacement — instantiates
         /// every tile as a real chained ConveyorSegment and wires it to whatever existing
         /// equipment either end snapped onto, exactly the same way regardless of which route
-        /// (primary or alternative) supplied the tile list.</summary>
-        private void BuildAndWireChain(IReadOnlyList<ConveyorCurveTile> tiles)
-        {
-            string lineId = System.Guid.NewGuid().ToString("N");
-            ConveyorSegment firstSegment = null;
-            ConveyorSegment previous = null;
+        /// (primary or alternative) supplied the tile list.
+        ///
+        /// (Stage 13D.1, EK-3) chargedTotal is whatever TrySpend already took from the
+        /// player's balance for this exact build (never recomputed here) — each tile's own
+        /// PurchaseCost is apportioned from that ALREADY-ROUNDED total via
+        /// ConveyorCostApportionment, so the per-tile costs always sum back to exactly what
+        /// was charged, no matter how many tiles the route has.</summary>
+        private void BuildAndWireChain(IReadOnlyList<ConveyorCurveTile> tiles, int chargedTotal) =>
+            BuildChain(_definition, tiles, chargedTotal, _startSnap, _endSnap, out _);
 
+        /// <summary>(Stage 13D.3) Promoted to a static, fully-parameterized method so
+        /// NetworkConveyorBuildBridge's host-side execution can build the REAL chain through
+        /// this exact same code — never a second build path. Returns every segment it created,
+        /// in chain order, so the caller can network-sync each one (single-player callers simply
+        /// ignore the return value, exactly as before this stage).</summary>
+        public static List<ConveyorSegment> BuildChain(ConveyorDefinition definition, IReadOnlyList<ConveyorCurveTile> tiles,
+            int chargedTotal, ConveyorConnectionPoint? startSnap, ConveyorConnectionPoint? endSnap, out string lineId)
+        {
+            lineId = System.Guid.NewGuid().ToString("N");
+
+            var tileLengths = new List<float>(tiles.Count);
             foreach (ConveyorCurveTile tile in tiles)
             {
-                ConveyorSegment segment = PlaceModule(tile, lineId);
-                firstSegment ??= segment;
+                tileLengths.Add(tile.Length);
+            }
 
-                if (previous != null)
+            int[] tileCosts = ConveyorCostApportionment.Apportion(tileLengths, chargedTotal);
+
+            var created = new List<ConveyorSegment>(tiles.Count);
+            ConveyorSegment firstSegment = null;
+            ConveyorSegment previous = null;
+            int index = 0;
+
+            // (Stage 13D.7) A multi-tile chain creates its segments ONE AT A TIME — if tile N
+            // throws (Instantiate/mesh-build failure), tiles 1..N-1 already exist as real,
+            // fully-formed GameObjects that the caller's own exception handler has no reference
+            // to (this method never returns on an exception, so `created` is lost). Destroying
+            // them here, before rethrowing, means nothing is ever orphaned: this runs BEFORE the
+            // "touch existing equipment" step below, so there is never partially-mutated
+            // existing-equipment wiring to also undo.
+            try
+            {
+                foreach (ConveyorCurveTile tile in tiles)
                 {
-                    previous.SetNextReceiver(segment);
+                    ConveyorSegment segment = PlaceModule(definition, tile, lineId, tileCosts[index]);
+                    index++;
+                    created.Add(segment);
+                    firstSegment ??= segment;
+
+                    if (previous != null)
+                    {
+                        previous.SetNextReceiver(segment);
+                    }
+
+                    previous = segment;
+                }
+            }
+            catch
+            {
+                foreach (ConveyorSegment segment in created)
+                {
+                    if (segment != null)
+                    {
+                        Object.Destroy(segment.gameObject);
+                    }
                 }
 
-                previous = segment;
+                throw;
             }
 
             // (Stage 13C.2) Smart connections — only now, after every tile exists and is
             // chained, do we touch the EXISTING equipment this line snapped onto; a cancelled/
             // failed build never gets this far, so an existing machine/feeder/segment's wiring
             // is never half-changed.
-            if (_startSnap.HasValue)
+            if (startSnap.HasValue)
             {
-                WireExistingOutputTo(_startSnap.Value.Owner, firstSegment);
+                WireExistingOutputTo(startSnap.Value.Owner, firstSegment);
             }
 
-            if (_endSnap.HasValue && _endSnap.Value.Owner is MonoBehaviour endTarget)
+            if (endSnap.HasValue && endSnap.Value.Owner is MonoBehaviour endTarget)
             {
                 previous.SetNextReceiver(endTarget);
             }
+
+            return created;
         }
 
         /// <summary>(Stage 13C.5, Decision 5) Bounded, deterministic detour search — tries a
@@ -968,9 +1068,15 @@ namespace Shiftworks.Player
         /// flow markers from startPoint/endPoint every frame regardless, so their prefab-
         /// default starting position is never read before being overwritten — no change
         /// needed there.</summary>
-        private ConveyorSegment PlaceModule(ConveyorCurveTile tile, string lineId)
+        private ConveyorSegment PlaceModule(ConveyorCurveTile tile, string lineId, int cost) =>
+            PlaceModule(_definition, tile, lineId, cost);
+
+        /// <summary>(Stage 13D.3) Promoted to static + definition-parameterized, same reason as
+        /// BuildChain/CheckRouteOverlap above — NetworkConveyorBuildBridge's host-side execution
+        /// creates the real GameObjects through this exact method, never a second copy of it.</summary>
+        public static ConveyorSegment PlaceModule(ConveyorDefinition definition, ConveyorCurveTile tile, string lineId, int cost)
         {
-            GameObject instance = Instantiate(_definition.ModulePrefab, tile.Start, Quaternion.LookRotation(tile.Direction, Vector3.up));
+            GameObject instance = Object.Instantiate(definition.ModulePrefab, tile.Start, Quaternion.LookRotation(tile.Direction, Vector3.up));
             float tileLength = tile.Length;
 
             Transform startPointT = instance.transform.Find("StartPoint");
@@ -987,14 +1093,14 @@ namespace Shiftworks.Player
                 beltVisual.localRotation = Quaternion.identity;
                 beltVisual.localScale = Vector3.one;
 
-                if (AssignDynamicBeltMesh(beltVisual, tile.CenterlineSamples, _definition.ModuleWidth, beltHeight, tile.CenterlineTangents))
+                if (AssignDynamicBeltMesh(beltVisual, tile.CenterlineSamples, definition.ModuleWidth, beltHeight, tile.CenterlineTangents))
                 {
                     dynamicMeshApplied = true;
                     BoxCollider box = beltVisual.GetComponent<BoxCollider>();
                     if (box != null)
                     {
                         box.center = new Vector3(0f, 0f, tileLength * 0.5f);
-                        box.size = new Vector3(_definition.ModuleWidth, beltHeight, tileLength);
+                        box.size = new Vector3(definition.ModuleWidth, beltHeight, tileLength);
                     }
                 }
             }
@@ -1003,15 +1109,29 @@ namespace Shiftworks.Player
             {
                 // Fallback (no curve-sample data — shouldn't happen via the normal build flow,
                 // kept only as a defensive path): original straight-stretched-box behavior.
-                float scaleZ = _definition.ModuleLength > 0.0001f ? tileLength / _definition.ModuleLength : 1f;
+                float scaleZ = definition.ModuleLength > 0.0001f ? tileLength / definition.ModuleLength : 1f;
                 Vector3 scale = instance.transform.localScale;
                 scale.z *= scaleZ;
                 instance.transform.localScale = scale;
             }
 
             ConveyorSegment segment = instance.GetComponent<ConveyorSegment>();
-            float cost = _definition.ComputeCost(tileLength);
-            segment.MarkAsPlayerPlaced(System.Guid.NewGuid().ToString("N"), _definition.ConveyorId, lineId, cost, _definition.PowerPerMeterKw);
+            if (segment == null)
+            {
+                // (Stage 13D.7) Without this, a misconfigured ModulePrefab (passes
+                // ConveyorDefinition.IsValid — that only checks modulePrefab != null, not its
+                // component makeup) would leave THIS Instantiate'd GameObject orphaned even from
+                // BuildChain's own partial-chain rollback: the exception would happen here,
+                // before this method ever returns, so the broken instance never reaches
+                // BuildChain's `created` list for that rollback to find. Destroying it here, at
+                // the exact point of failure, means nothing is ever orphaned regardless of which
+                // tile in the chain hits this.
+                Object.Destroy(instance);
+                throw new System.InvalidOperationException(
+                    $"Konveyör modül prefabında ConveyorSegment bileşeni yok: '{definition.ModulePrefab.name}'.");
+            }
+
+            segment.MarkAsPlayerPlaced(System.Guid.NewGuid().ToString("N"), definition.ConveyorId, lineId, cost, definition.PowerPerMeterKw);
             return segment;
         }
 

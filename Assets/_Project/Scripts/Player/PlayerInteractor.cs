@@ -1,3 +1,4 @@
+using System;
 using Shiftworks.Conveyors;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Factory;
@@ -327,7 +328,7 @@ namespace Shiftworks.Player
             // player's feet, pickup-able immediately after.
             if (machine.State == MachineState.OutputReady && _carriedItem != null)
             {
-                RequestDrop(_carriedItem);
+                RequestDrop(_carriedItem, null);
                 _carriedItem = null;
             }
 
@@ -524,10 +525,14 @@ namespace Shiftworks.Player
         {
             if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
             {
-                if (RequestDrop(_carriedItem))
+                CarryableItem item = _carriedItem;
+                RequestDrop(item, success =>
                 {
-                    _carriedItem = null;
-                }
+                    if (success && _carriedItem == item)
+                    {
+                        _carriedItem = null;
+                    }
+                });
             }
             else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             {
@@ -589,41 +594,94 @@ namespace Shiftworks.Player
         // special-cased above).
         private void RequestInteraction(IInteractable target) => target.Interact(this);
 
-        /// <summary>(Stage 11C-1, Stage 13C.7 smart placement) Routes through
-        /// NetworkItemInteractionBridge when present — fire-and-forget, UNCHANGED from
-        /// before (see the bridge's own class doc comment for why Drop/Throw never need a
-        /// confirm round-trip the way pickup does); Stage 13C.7's smart placement is a
-        /// single-player-only addition (see TryPlaceOnConveyor's doc) and never runs on
-        /// this path, per the explicit instruction to preserve the existing multiplayer
-        /// contract and record the gap in the Stage 13D plan instead.
+        /// <summary>(Stage 11C-1, Stage 13C.7/13D.4 smart placement) Routes through
+        /// NetworkItemInteractionBridge for a plain physical drop (fire-and-forget — see the
+        /// bridge's own class doc comment for why Drop/Throw never need a confirm round-trip
+        /// the way pickup does) UNLESS a NetworkConveyorBuildBridge exists AND the player is
+        /// actually looking at a conveyor segment, in which case smart placement goes through
+        /// that bridge instead (Stage 13D.4 — previously this always physically dropped in
+        /// multiplayer, silently bypassing smart placement entirely).
         ///
-        /// Returns true if the item actually left the player's hand (smart-placed onto a
-        /// conveyor, physically dropped, or handed to the network bridge) — false only when
-        /// a smart-placement attempt was explicitly rejected (full/unpowered target), in
-        /// which case the item must stay held. The caller is responsible for only clearing
-        /// its own _carriedItem reference when this returns true.</summary>
-        private bool RequestDrop(CarryableItem item)
+        /// Now asynchronous — smart placement in multiplayer is a genuine
+        /// request/confirm round trip through the host (NetworkConveyorBuildBridge.
+        /// RequestPlaceOnConveyor), which can fail (full/unpowered/too far), so the caller
+        /// can no longer decide synchronously whether the item left the player's hand.
+        /// onComplete(true) means the item actually left the hand (smart-placed, physically
+        /// dropped, or handed to the network bridge); onComplete(false) means a smart-
+        /// placement attempt was rejected and the item must stay held. On the host (or in
+        /// single-player) this still resolves synchronously, before this method returns.</summary>
+        private void RequestDrop(CarryableItem item, Action<bool> onComplete)
         {
-            NetworkItemInteractionBridge bridge = NetworkItemInteractionBridge.Instance;
-            if (bridge != null)
+            if (item == null)
             {
-                bridge.RequestDrop(item);
-                return true;
+                onComplete?.Invoke(false);
+                return;
             }
 
-            switch (TryPlaceOnConveyor(item))
+            NetworkItemInteractionBridge itemBridge = NetworkItemInteractionBridge.Instance;
+            if (itemBridge == null)
             {
-                case ConveyorPlacementOutcome.Placed:
-                    return true;
-                case ConveyorPlacementOutcome.Rejected:
-                    return false;
-                default:
-                    item.Drop();
-                    return true;
+                // Single-player: unchanged synchronous local behavior.
+                switch (TryPlaceOnConveyor(item))
+                {
+                    case ConveyorPlacementOutcome.Placed:
+                        onComplete?.Invoke(true);
+                        return;
+                    case ConveyorPlacementOutcome.Rejected:
+                        onComplete?.Invoke(false);
+                        return;
+                    default:
+                        item.Drop();
+                        onComplete?.Invoke(true);
+                        return;
+                }
             }
+
+            // (Stage 13D.4) Multiplayer: try smart placement through the conveyor build bridge
+            // first (host-validated, atomic) when actually looking at a conveyor segment —
+            // previously this branch always did a plain physical drop via itemBridge, silently
+            // bypassing smart placement for every multiplayer session. Falls back to a plain
+            // physical drop when not looking at a conveyor, or when no build bridge exists in
+            // this scene (e.g. a scene that never got the conveyor build setup run).
+            NetworkConveyorBuildBridge conveyorBridge = NetworkConveyorBuildBridge.Instance;
+            if (conveyorBridge != null && TryGetConveyorLookTarget(out ConveyorSegment segment, out Vector3 hitPoint))
+            {
+                conveyorBridge.RequestPlaceOnConveyor(segment, item, hitPoint, this, (success, reason) =>
+                {
+                    if (!success)
+                    {
+                        _gameHud?.ShowNotification(reason);
+                    }
+
+                    onComplete?.Invoke(success);
+                });
+                return;
+            }
+
+            itemBridge.RequestDrop(item);
+            onComplete?.Invoke(true);
         }
 
         private enum ConveyorPlacementOutcome { NoTarget, Placed, Rejected }
+
+        /// <summary>(Stage 13D.4) Factored out of TryPlaceOnConveyor so the multiplayer smart-
+        /// placement request (RequestDrop) can resolve the same look-target locally before
+        /// sending it to the host, without duplicating the raycast.</summary>
+        private bool TryGetConveyorLookTarget(out ConveyorSegment segment, out Vector3 hitPoint)
+        {
+            segment = null;
+            hitPoint = default;
+
+            if (!Physics.Raycast(cameraTransform.position, cameraTransform.forward, out RaycastHit hit,
+                    interactionDistance, InteractionLayerMask))
+            {
+                return false;
+            }
+
+            segment = hit.collider.GetComponentInParent<ConveyorSegment>();
+            hitPoint = hit.point;
+            return segment != null;
+        }
 
         /// <summary>(Stage 13C.7, "Bölüm B: Akıllı konveyör yerleştirme") Looked at while
         /// carrying an item and the existing drop control (G) is pressed: if the player's
@@ -640,17 +698,11 @@ namespace Shiftworks.Player
         /// system, no silent change to the "no power → no acceptance" contract (see Stage
         /// 13C.7 report). Looking at anything that isn't a ConveyorSegment (ground, a
         /// machine, empty air, out of range) returns NoTarget so the caller falls through to
-        /// the unchanged physical Drop().</summary>
+        /// the unchanged physical Drop(). Single-player only — see RequestDrop for the
+        /// multiplayer, host-validated equivalent.</summary>
         private ConveyorPlacementOutcome TryPlaceOnConveyor(CarryableItem item)
         {
-            if (!Physics.Raycast(cameraTransform.position, cameraTransform.forward, out RaycastHit hit,
-                    interactionDistance, InteractionLayerMask))
-            {
-                return ConveyorPlacementOutcome.NoTarget;
-            }
-
-            ConveyorSegment segment = hit.collider.GetComponentInParent<ConveyorSegment>();
-            if (segment == null)
+            if (!TryGetConveyorLookTarget(out ConveyorSegment segment, out Vector3 hitPoint))
             {
                 return ConveyorPlacementOutcome.NoTarget;
             }
@@ -671,7 +723,7 @@ namespace Shiftworks.Player
                 return ConveyorPlacementOutcome.Rejected;
             }
 
-            float progress = segment.ComputeProgressFor(hit.point);
+            float progress = segment.ComputeProgressFor(hitPoint);
             item.Drop();
             if (segment.TryAcceptAtProgress(item, progress))
             {

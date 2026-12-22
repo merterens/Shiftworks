@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Shiftworks.Conveyors;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
+using Shiftworks.Multiplayer;
 using Shiftworks.Power;
 using UnityEngine;
 
@@ -151,6 +152,20 @@ namespace Shiftworks.Machines
         {
             AnimateWhileProcessing();
 
+            // (Stage 13D.4) Host-authoritative production: a non-host client's own local
+            // Processing/OutputReady advancement must never run — its display instead comes
+            // entirely from NetworkMachineController's RestoreDisplayState pushes. Previously
+            // this was only an INDIRECT consequence of HasPower staying false on a client (see
+            // NetworkMachineController's own doc comment) — this explicit gate is the robust
+            // fix the same mutation could reach through any future caller, not just the one
+            // known path. AnimateWhileProcessing() stays unguarded above (purely cosmetic, and
+            // already driven by the network-synced State/Progress). Single-player (no bridge)
+            // is unaffected.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return;
+            }
+
             if (State == MachineState.Processing)
             {
                 if (HasPower)
@@ -239,6 +254,15 @@ namespace Shiftworks.Machines
 
         public bool TryAcceptInput(CarryableItem carried)
         {
+            // (Stage 13D.4) Explicit, defense-in-depth authority gate — see Update()'s own
+            // comment. The host's own call (direct, or from inside
+            // NetworkItemInteractionBridge's RPC handler) always passes; single-player is
+            // unaffected.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return false;
+            }
+
             if (State != MachineState.Idle || carried == null || recipe == null)
             {
                 return false;
@@ -286,6 +310,13 @@ namespace Shiftworks.Machines
         public bool TryCollectOutput(IInteractor interactor, out CarryableItem output)
         {
             output = null;
+
+            // (Stage 13D.4) Explicit, defense-in-depth authority gate — see Update()'s own
+            // comment.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return false;
+            }
 
             if (State != MachineState.OutputReady || _pendingOutput == null)
             {

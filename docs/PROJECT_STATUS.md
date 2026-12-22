@@ -46,7 +46,14 @@ Ayrıntılar `docs/ROADMAP.md`'de._
 | **11** | **(tümü) Gerçek host-authoritative 2 oyunculu multiplayer co-op** | ✅ **TAMAMLANDI** |
 | 12 | Temel Steam entegrasyonu (transport, Host/Client altyapısı — lobi/8-oyuncu/kararlılık Aşama 25-26'ya ertelendi) | 🛠️ Kısmen geliştirildi (12A/Adım 1) — kapsam netleştirilmeyi bekliyor |
 | 13.0/13A/13B | Konveyör inşa modu — regresyon, veri modeli, hibrit inşa/satın alma akışı | ✅ **TAMAMLANDI — kullanıcı tarafından manuel kabul testiyle onaylandı** (49/49 EditMode testi; bkz. "Aşama 13B — KAPANDI") |
-| 13C | Gerçek köşe taşıma animasyonu + otomatik makine bağlantıları | 🎯 Sıradaki hedef — henüz başlanmadı |
+| 13C | Akıllı, serbest eğimli konveyör ve lojistik sistemi (13C.1-13C.10) | ✅ **TAMAMEN KAPANDI (2026-12-22)** — commit `c0d6766`, push edildi. 141/141 EditMode. Bkz. `CLAUDE.md`. |
+| 13D.0 | Baseline + teknik hazırlık (sökme/iade mimarisi) | ✅ **TAMAMLANDI** — bkz. `docs/STAGE_13D_TECHNICAL_PLAN.md` |
+| 13D.1 | Konveyör sökme altyapısı (tek-oyunculu, dolu hat hariç) | ✅ **TAMAMLANDI (2026-12-22)** — 159/159 EditMode, gerçek MCP Play Mode testiyle doğrulandı |
+| 13D.2 | Dolu hat sökme + bağlantı/elektrik/ekonomi tamamlanması | ✅ **TAMAMLANDI (2026-12-22)** — 169/169 EditMode + 6/6 gerçek MCP Play Mode senaryosu, 0 konsol hata |
+| 13D.3 | Multiplayer inşa/sökme/yön değiştirme, host doğrulaması, oyuncu yetkileri, idempotency | ✅ **TAMAMLANDI (2026-12-22)** — 169/169 EditMode + 12/12 gerçek host-only MCP Play Mode senaryosu, 0 gerçek konsol hata. Bkz. `docs/STAGE_13D_TECHNICAL_PLAN.md` EK-18. |
+| 13D.4 | Host otoriteli üretim simülasyonu, ürün sahipliği, dolu hat sökmenin kaldırılması | ✅ **TAMAMLANDI (2026-12-22)** — 179/179 EditMode (+10 yeni) + gerçek host-only MCP Play Mode (tam üretim zinciri, G-tuşu akıllı yerleştirme, dolu hat sökme). Bkz. `docs/STAGE_13D_TECHNICAL_PLAN.md` EK-19. |
+| 13D.5 | Client görsel senkronizasyonu (interpolasyon denetimi + ReversalVersion parite düzeltmesi) ve late-join anlık görüntüsü | ✅ **TAMAMLANDI (2026-12-22)** — 195/195 EditMode (+16 yeni) + gerçek host-only MCP Play Mode (gerçek `ClientRpc` round trip dahil). Bkz. `docs/STAGE_13D_TECHNICAL_PLAN.md` EK-20. |
+| 13D.6 | Atomik işlemler ve bağlantı güvenliği (eşzamanlı işlem güvenliği, idempotency-önbelleği disconnect temizliği, rollback, host-kopması bildirimi) | ✅ **TAMAMLANDI (2026-12-22)** — 202/202 EditMode (+7 yeni) + 10 gerçek host-only MCP Play Mode senaryosu, 2 gerçek önceden-bilinmeyen boşluk bulup düzeltti (sökme sırasında yön değiştirme/ürün yerleştirme, sahne-gömülü segment çifte sökme). Bkz. `docs/STAGE_13D_TECHNICAL_PLAN.md` EK-21. |
 
 Kullanıcı tarafından onaylanan test sonuçları: Aşama 1 (7/7), Aşama 2 (4/4 + hız/kaybolma hata
 düzeltmesi), Aşama 3 (11/11), Aşama 4 (11/11), Aşama 5 (ilk uygulama + 9/9 hata düzeltme testi),
@@ -116,7 +123,276 @@ dosyada "Aşama 11A/11B/11C ..." başlıklı bölümlerde kronolojik olarak duru
 - Unity Editor sürekli açık tutulduğu için bu aşamada da gerçek bir batch-mode derleme testi
   hiç yapılamadı (bkz. "Bilinen Teknik Riskler").
 
+## Çalışma Düzeni (2026-12-22'den itibaren kalıcı kural)
+
+Kullanıcı kapsamlı manuel testleri asset/grafik entegrasyonu sonrasına erteledi. Bu nedenle:
+
+- İlerleme **MCP-first otonom testlerle** sağlanır — EditMode + gerçek Unity MCP Play Mode
+  (reflection/doğrudan metot çağrısı) öncelikli yöntem, kullanıcıdan elle test istemek değil.
+- **Gerçek klavye/fare girdisiyle manuel test yapılmadığında bu PASS olarak yazılmaz** —
+  sadece "kod incelemesiyle doğrulandı" veya "MCP reflection ile doğrulandı" gibi açıkça
+  ayrıştırılmış bir etiketle kaydedilir (13C/13D raporlarının zaten uyguladığı disiplin,
+  şimdi kalıcı kural).
+- Ertelenen gerçek manuel testler aşama bazlı `docs/DEFERRED_MANUAL_TESTS.md` dosyasında
+  birikir — her yeni aşama kendi "kalan manuel testler" listesini oraya ekler, üzerine yazmaz.
+- Kullanıcıya yalnızca **zorunlu müdahale gerektiren** (ör. onay/karar) veya **kritik engel**
+  durumlarında danışılır — rutin ilerleme kendiliğinden devam eder.
+- **Commit/push onay kuralı değişmedi** — hâlâ sadece kullanıcı açıkça istediğinde yapılır.
+
 ## Yeni Oturum İçin Devam Notları
+
+**00000. En son geliştirme (bu oturum — Aşama 13D.2: dolu hat sökme + yeni çalışma düzeni)**:
+13D.1 teknik olarak onaylandı (159/159 EditMode baseline). Kullanıcı kapsamlı manuel testleri
+asset/grafik entegrasyonu sonrasına erteleyip yukarıdaki "Çalışma Düzeni"ni kalıcı kural olarak
+talep etti — bu bölüm + `CLAUDE.md`/`docs/ROADMAP.md`'ye de kaydedildi. 13D.2 implementasyonu:
+(1) 13D.1'in geçici "dolu hat sökülemez" yasağı kaldırıldı — `ConveyorSegment.
+ReleaseOccupantForRemoval()` (yeni) occupant'ı `CarryableItem.ReleaseFromDeadEnd()` ile normal
+fiziğe bırakıp segmentin kendi `Update()`'ini (`enabled = false`) anında kapatıyor, aynı frame
+içinde kendi algılama kutusuyla yeniden yutmasını önlüyor; (2) `ConveyorRemovalController.
+DetachUpstreamReference` genelleştirildi — 13D.1'in versiyonu SADECE başka bir `ConveyorSegment`in
+Output'unu temizliyordu, bu turda bulunan gerçek bir çökme riski düzeltildi: bir `RawMaterialFeeder`
+veya `MachineController` sökülen segmente DOĞRUDAN besliyorsa, artık onların da `outputReceiverBehaviour`'ı
+temizleniyor (aksi halde bir sonraki `Update()`'te `MissingReferenceException`); (3) upstream
+"açık uç" serbest bırakma davranışı YENİ kod GEREKTİRMEDİ — 13C.9'un mevcut `TryHandOff` dead-end
+mantığı zaten doğru çalışıyor (Output `null`'landıktan sonra upstream kendi occupant'ını normal
+akışıyla serbest bırakıyor); (4) makine/feeder/storage Input doluluğu zaten canlı taranıyor
+(`ConveyorConnectionFinder.IsInputOccupied`), sökme sonrası otomatik serbest kalıyor, ek kod
+gerekmedi; (5) elektrik zaten `ConveyorSegment.OnDestroy()`→`PowerManager.Unregister` ile otomatik
+temizleniyor (13D.0'ın EK bulgusu, bu turda regresyon testiyle yeniden doğrulandı); (6) para
+iadesi/atomiklik 13D.1'den değişmedi, sadece artık dolu segmentler de kapsıyor. EditMode test
+sayısı 159'dan **169'a** çıktı (+10, yeni `Stage13D2_OccupiedRemovalTests.cs`, 169/169 PASS,
+Play Mode round-trip sonrası da değişmedi). Gerçek MCP Play Mode'da 6 senaryo (feeder'a doğrudan
+bağlı dolu segment sökümü — gerçek feeder-üretimi ürünle, makineye doğrudan bağlı dolu segment
+sökümü, downstream sökümü sonrası upstream'in açık-uçta ürün serbest bırakması, yeniden bağlantı
+sonrası üretimin devamı, çoklu-ürünlü tüm-grup sökümü + tam iade) hepsi GERÇEK sahne nesneleriyle
+doğrulandı, 0 konsol hata/uyarı — ayrıntı ve bir test-fixture'daki (ürün koduna ait olmayan)
+düzeltme `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-17 bölümünde. **13D.2 TAMAMLANDI.**
+Commit/push YAPILMADI.
+
+**00000a. En son geliştirme (bu oturum — Aşama 13D.3: Multiplayer İnşa, Sökme ve Yetkiler)**:
+Kullanıcının tam talimatı uygulandı: (1) `NetworkConveyorModuleSync` (yeni) — her oyuncu-yapımı
+segment için `NetworkEconomyBridge`/`NetworkMachineController` ile aynı ince senkron deseni,
+geometri + kimlik alanları + `ReversalVersion` sayacı (yön değiştirmenin SADECE Transform
+referans takasını yaptığı, world pozisyonların hiç değişmediği keşfedildiği için geometri resync
+GEREKMİYOR) + birleşik "sıradaki alıcı" tanımlayıcısı (networked segment, scene-gömülü segment,
+makine/depo hepsi tek bir alan setiyle); (2) `NetworkConveyorBuildBridge` (yeni) —
+`NetworkEconomyBridge`'in kanıtlanmış Request→ServerRpc→ClientRpc deseniyle inşa/sökme/yön-
+değiştirme, HER istekte host-taraflı tam yeniden doğrulama (gerçek RPC göndericisi, mesafe,
+hedef varlığı, snap/çakışma/döngü, güncel bütçe, gerçek maliyet/iade — client'tan gelen hiçbir
+fiyat/yetki bilgisine güvenilmiyor), `IdempotencyCache` (reqId bazlı, aynı isteğin ikinci kez
+işlenmesini/ikinci kez ücretlendirmesini engelliyor), düz (networked olmayan) izin sözlüğü
+(varsayılan tüm oyuncular eşit yetkili, host her zaman tam yetkili, `SetPlayerPermission` ile
+host kısıtlayabiliyor); (3) `ConveyorPlacementController`/`ConveyorRemovalController`/
+`ConveyorSegment` köprü varsa ona yönlendirecek şekilde refactor edildi (tek oyunculu yol
+TAMAMEN değişmedi); (4) **çok oyunculu dolu-hat sökme GEÇİCİ OLARAK ENGELLENDİ** (host-authoritative
+ürün simülasyonu 13D.4'e kadar yok, talimatın kendi 5. maddesinin gereği); (5) canlı MCP sahne
+incelemesi beklenmedik bir bulgu ortaya çıkardı: multiplayer sahnelerinde (`WorkshopMultiplayer.
+unity`/`WorkshopMultiplayerSteam.unity`) HİÇ `ConveyorShopTerminal` yoktu (Aşama 11A'da Aşama
+13A/13B'den ÖNCE kopyalandıkları için) — Setup #48 bunu da (eksikse) oluşturacak şekilde
+genişletildi. EditMode test sayısı **169/169 PASS** olarak KORUNDU (yeni mimari ağırlıklı olarak
+Instantiate/NetworkObject/RPC'ye bağlı olduğundan, Stage 13D.1/13D.2'nin kendi test dosyalarının
+da izlediği disiplinle, EditMode yerine gerçek Play Mode'da doğrulandı). Gerçek MCP Play Mode'da
+(host-only, `NetworkManager.StartHost()`) 12 senaryo — inşa (tekli+çoklu segment), tam-grup/tekli
+sökme (tam $ iade), yön değiştirme, build/remove idempotency (aynı reqId → tek harcama/iade),
+izin kısıtlaması (gerçekten reddediliyor), mesafe/çakışma doğrulaması, **çok oyunculu dolu-hat
+güvenlik kapısı** (TÜM seçim reddediliyor, kısmi mutasyon yok), tek oyunculu regresyon — hepsi
+GERÇEK `NetworkObject` spawn/despawn ve `EconomyManager.Balance` değişimiyle, 0 gerçek konsol
+hata. **Dürüstçe belirtilmesi gereken sınır**: bu testler host-only (host kendi isteğini
+`IsServer` dalı üzerinden SENKRON yürütüyor) — gerçek iki-client RPC wire-round-trip'i bu ortamda
+(ikinci Unity süreci yasağı + NGO'nun internal serializer sarmalayıcılarının .NET reflection'la
+bile inşa edilemediği teknik kısıtı yüzünden) doğrulanamadı, sadece kod incelemesiyle. Ayrıntı,
+tam test tablosu ve kapsam dışı bırakılanlar `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-18
+bölümünde; ertelenen manuel testler `docs/DEFERRED_MANUAL_TESTS.md`'nin "Aşama 13D.3" bölümünde.
+**13D.3 TAMAMLANDI.** Commit/push YAPILMADI. (13D.4 de aynı oturumda tamamlandı — bkz. aşağıdaki
+"000000b" girdisi.)
+
+**000000b. En son geliştirme (bu oturum — Aşama 13D.4: Host Otoriteli Üretim Simülasyonu)**:
+Kullanıcının tam talimatı uygulandı. (1) **Host otoritesi her mutasyon yoluna açıkça kablolandı**
+— `SimulationAuthority.IsAuthoritative` artık `ConveyorSegment.Update`/`TryAcceptAtProgress`,
+`RawMaterialFeeder.Update`, `MachineController.Update`/`TryAcceptInput`/`TryCollectOutput`,
+`OutputStorage.TryAccept`/`TryWithdraw`'ın HER BİRİNDE açık bir erken-dönüş kapısı (önceden
+sadece `NetworkMachineController`'ın dolaylı/tek-yollu "HasPower hep false" sonucuna
+güveniliyordu — otomatik konveyör→makine/depo besleme yolu hiç korunmuyordu, canlı MCP ile
+doğrulanan asıl boşluk buydu). (2) **Yeni `NetworkRawMaterialFeederSync`** — host'un feeder'ının
+oluşturduğu her ham maddeyi (`NetworkMachineController.SpawnPendingOutputIfNeeded`'ın aynı
+deseniyle) `NetworkObject.Spawn` eden ince eşlik bileşeni; önceden ham madde HİÇ ağa açılmıyordu
+(sadece makine çıktısı açılıyordu) — gating sonrası client'lar hiçbir şey görmeyecekti, bu
+düzeltmeyle mevcut NetworkTransform/NetworkRigidbody replikasyonu üzerinden görünür kalıyorlar.
+Yeni Editor Setup #49 her iki multiplayer sahnesindeki TÜM `RawMaterialFeeder`'lara (tek bir
+sabit isim değil, `FindObjectsByType`) `NetworkObject` + bu bileşeni idempotent şekilde ekliyor.
+(3) **Yeni `NetworkConveyorBuildBridge.RequestPlaceOnConveyor`** — `NetworkItemInteractionBridge.
+RequestFeedMachine`'in aynı Request→ServerRpc→ClientRpc + anti-sahtecilik (`CurrentHolder`
+host-taraflı yeniden doğrulanıyor, client'ın iddiasına güvenilmiyor) + atomiklik (host önce
+`CanAcceptItemNow()` kontrol ediyor, SONRA `item.Drop()`+`TryAcceptAtProgress` — reddedilirse
+ürün elde kalıyor) deseni; `PlayerInteractor.RequestDrop`'un önceden HER ZAMAN düz fiziksel
+bırakma yapan (13C.7'nin akıllı yerleştirmesini tamamen atlayan, belgelenmiş) çok oyunculu
+açığını kapattı. `RequestDrop` artık asenkron (`Action<bool>` callback) — host/tek-oyunculu
+yol hâlâ senkron çözülüyor, uzak client'ın isteği gerçek bir RPC round-trip'i. (4) **Çok
+oyunculu dolu-hat sökme engeli KALDIRILDI** — artık tam olarak bir occupant olduğundan (host'un
+kendisi), `ExecuteRemoveOnServerCore` dolu bir segmenti reddetmek yerine
+`ConveyorSegment.ReleaseOccupantForRemoval()` ile occupant'ı host tarafından fiziksel dünyaya
+bırakıp sonra sökülüyor — tek-oyunculu `ConfirmRemoval`'ın aynı sırası (önce serbest bırak,
+sonra iade/sök). (5) 13D.5 için gerekli gelişmiş client interpolasyonu/late-join senkronizasyonu
+BİLİNÇLİ OLARAK GELİŞTİRİLMEDİ. EditMode test sayısı 169'dan **179'a** çıktı (10 yeni test,
+`Stage13D4_ProductionAuthorityTests.cs` — her authority-gate hem "bloklanır" hem "host/tek-
+oyunculuda bozulmaz" ikilisiyle kapsanıyor; `RawMaterialFeeder.Update`/`OutputStorage.
+TryWithdraw`'ın başarı yolu, `Instantiate()`'in bu EditMode test ortamında Awake()'i
+TETİKLEMEDİĞİ canlı MCP ile doğrulanan bir ortam sınırlaması nedeniyle EditMode'da test
+edilMEDİ — sadece gerçek MCP Play Mode ile). Gerçek MCP Play Mode'da (host-only) doğrulanan
+senaryolar: feeder→conveyor→machine→storage tam üretim zinciri (5/5 ham madde gerçekten
+`NetworkObject.Spawn` edildi — `NetworkManager.SpawnManager.SpawnedObjects` ile doğrulandı —
+hepsi işlendi, depo 4 ürün aldı), host-local G-tuşu akıllı yerleştirme (hem kabul hem dolu-hedef
+reddi — reddedilince ürün elde `CurrentHolder`/`IsHeld` ile atomik olarak kaldığı doğrulandı),
+dolu hat sökme (önceden "çok oyunculu modda dolu hatlar henüz sökülemiyor" ile reddedilen
+senaryo artık başarıyla sökülüp occupant'ı serbest bıraktı — serbest kalan ürün mevcut,
+DEĞİŞTİRİLMEMİŞ `TryAutoDetectDroppedItem` tarafından anında yeniden yutulup üretime geri
+döndü, hiçbir konsol hatası/kayıp/çoğalma yok). **Dürüstçe belirtilmesi gereken sınır**: 13D.3
+ile aynı — gerçek iki-client RPC wire-round-trip'i bu ortamda doğrulanamadı, sadece kod
+incelemesiyle (13D.7 entegrasyon planının açık maddesi olarak kalıyor). Ayrıntı, tam test
+tablosu ve kapsam dışı bırakılanlar `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-19 bölümünde;
+ertelenen manuel testler `docs/DEFERRED_MANUAL_TESTS.md`'nin "Aşama 13D.4" bölümünde.
+**13D.4 TAMAMLANDI.** Commit/push YAPILMADI. (13D.5 de aynı oturumda tamamlandı — bkz. aşağıdaki
+"000000c" girdisi.)
+
+**000000c. En son geliştirme (bu oturum — Aşama 13D.5: Client Görsel Senkronizasyonu ve Late Join)**:
+Kullanıcının tam talimatı uygulandı. Önce mevcut NGO altyapısı denetlendi: oyuncu-yapımı
+segmentlerin geometrisi/kimliği/topolojisi (`NetworkConveyorModuleSync`'in `NetworkVariable`'ı)
+ve ürünlerin konumu/sahiplik durumu (`NetworkTransform`/`NetworkRigidbody`/`NetworkCarryableItem`'ın
+`_syncedUnavailable`'ı) zaten NGO'nun standart spawn-senkron davranışıyla late join'de "bedava"
+doğru geliyor — **hiçbiri için yeni bir rakip senkron sistemi yazılmadı**. Canlı MCP ile
+`MetalSheet`'in gerçek `NetworkTransform`'u da doğrulandı: `Interpolate=true`,
+`PositionThreshold=0.001`, `PositionMaxInterpolationTime=0.1s` — talimatın istediği client-
+taraflı görsel interpolasyon zaten NGO'nun kendi yerleşik mekanizmasıyla etkin, ek kod
+gerekmedi. Bu denetim GERÇEK, önceden bilinmeyen iki boşluk buldu, ikisi de düzeltildi: (1)
+**`ReversalVersion` parite hatası** — `NetworkConveyorModuleSync.ApplyLocally`'nin eski mantığı
+yanlıştı, çünkü `ReverseOwnDirection()` bir ANAHTAR (iki kez çağrılırsa orijinaline döner) —
+late-join'de sıfırdan gerçek ÇİFT sayılı bir geçmişe (net değişmemiş) tek sıçrayışla atlayan bir
+client'ı YANLIŞLIKLA çevirirdi (aynı hata, host aynı hattı bir ağ tick'i içinde iki kez çevirirse
+ZATEN BAĞLI bir client için de gerçekleşebilirdi). Düzeltme: yeni `ShouldReplayReversal` — ham
+versiyon farkı yerine TEK/ÇİFT pariteye bakıyor; canlı MCP Play Mode'da GERÇEK bir oyuncu-yapımı
+hat üzerinde kanıtlandı (host'un 2 gerçek çevirmesi sonrası bir late-join simülasyonu YANLIŞLIKLA
+çevirmedi, eski kod çevirirdi; 3. çevirmeden sonra aynı simülasyon DOĞRU şekilde bir kez
+çevirdi). (2) **İki NetworkObject-dışı late-join boşluğu** — sahne-gömülü başlangıç
+segmentlerinin sökülmesi ve dinamik-olmayan bir sahibin (feeder/sahne-segmenti/makine)
+bağlantı değişikliği SADECE tek-seferlik `ClientRpc`'lerle duyuruluyordu (13D.3'ün kendi
+bilinen boşluğu) — bu RPC'lerden SONRA bağlanan bir client hiç öğrenemezdi. Düzeltme: yeni
+`NetworkConveyorBuildBridge.SendLateJoinSnapshot` — `OnClientConnectedCallback`'e kaydolup her
+yeni client'a HEDEFLİ, TEK SEFERLİK bir `LateJoinSnapshot` gönderiyor (sökülmüş başlangıç
+segmentlerinin adları + her dinamik-olmayan sahibin GÜNCEL bağlantısı, yeni
+`GatherNonSyncedWiring` ile canlı sahne durumundan TAZE yeniden türetiliyor, artımlı defter
+tutma YOK). EditMode test sayısı 179'dan **195'e** çıktı (195/195 PASS, +16 yeni). Gerçek MCP
+Play Mode'da (host-only) doğrulanan senaryolar: `GatherNonSyncedWiring`'in gerçek sahne
+durumundan (feeder→Conveyor_In_1→Conveyor_In_2→CuttingMachine→Conveyor_Out_1→OutputStorage)
+doğru 5 kablolama kaydı üretmesi + 2 oyuncu-yapımı test segmentinin doğru hariç tutulması;
+gerçek bir başlangıç segmentinin sökülüp `_removedStarterSegmentNames`'e eklenmesi;
+`SendLateJoinSnapshot`'ın TAM round trip'i — host'un kendi client ID'sini hedefleyen GERÇEK bir
+`ClientRpc` dağıtımı üzerinden (13D.3/13D.4'ün belgelediği "reflection'la buffer inşa
+edilemiyor" sınırının ÖTESİNDE — burada reflection'la bir buffer inşa EDİLMEDİ, gerçek bir RPC
+gerçekten gönderilip gerçek NGO serileştirme koduyla işlendi), 0 konsol hatası, üretim
+zincirinin geri kalanının bozulmadan kalması. **Dürüstçe belirtilmesi gereken sınır**: bu round
+trip host'un kendi client ID'sini hedefledi (gerçek ikinci bir client yok) — gerçek uzak-client
+wire-round-trip'i hâlâ doğrulanamadı, 13D.7'nin açık maddesi olarak kalıyor. Ayrıntı, tam test
+tablosu ve kapsam dışı bırakılanlar `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-20 bölümünde;
+ertelenen manuel testler `docs/DEFERRED_MANUAL_TESTS.md`'nin "Aşama 13D.5" bölümünde.
+**13D.5 TAMAMLANDI.** Commit/push YAPILMADI.
+
+**000000d. En son geliştirme (bu oturum — Aşama 13D.6: Atomik İşlemler ve Bağlantı Güvenliği)**:
+Kullanıcının 7 maddelik talimatı uygulandı. Mevcut güvenlik altyapısı yeniden yazılmadan önce
+denetlendi: NGO'nun ServerRpc'leri host'un ana thread'inde SIRAYLA, gerçek paralellik OLMADAN
+işlemesi, projenin "her `Execute*OnServerCore` taze sahne durumuna karşı yeniden doğrulamalı"
+ilkesiyle birleşince, talimatın listelediği "eşzamanlı işlem" tehlikelerinin ÇOĞUNU (aynı
+konuma/bağlantı-noktasına eşzamanlı inşa, ortak bütçeyi aşan eşzamanlı satın alma) zaten kod
+değişikliği gerekmeden güvenli kılıyor — canlı MCP testleriyle doğrulandı. Denetim sırasında İKİ
+GERÇEK, önceden bilinmeyen boşluk bulundu ve düzeltildi: (1) **`FindObjectsByType`/
+`GameObject.Find`, `Destroy()`/`Despawn()`'dan SONRA bile aynı frame içinde hâlâ "bulunabilir"**
+— bu yüzden sökme sonrası aynı hattı ters çevirme (`ExecuteReverseOnServerCore`) YANLIŞLIKLA
+başarılı oluyordu (canlı kanıt: düzeltme öncesi `reverseOk=True` — reddedilmesi gerekirken);
+aynı boşluk sahne-gömülü segmentlerde sökme-sonrası-ürün-yerleştirme için de vardı
+(`ExecutePlaceOnConveyorOnServerCore`, oyuncu-yapımı segmentler için zaten güvenliydi çünkü
+`NetworkObjectReference.TryGet` farklı/doğru davranıyor). Düzeltme: her iki metoda da yeni
+`ConveyorSegment.IsClaimedForRemoval` kontrolü eklendi, ikisi de canlı MCP'de düzeltme
+öncesi/sonrası davranış farkıyla kanıtlandı. (2) **Sahne-gömülü ($0) segmentlerin çifte
+sökülmesine karşı hiçbir koruma yoktu** — mevcut `RefundClaimed`/`TryMarkRefunded` SADECE
+ücretli/oyuncu-yapımı segmentleri korur. Yeni `ConveyorSegment.IsClaimedForRemoval`/
+`ClaimForRemoval()` (iki-aşamalı: seçimdeki HER hedef için önce salt-okunur kontrol, SONRA
+hepsi `ValidateDistance`'ı geçtikten sonra ayrı bir claim döngüsü — kısmi-claim hatasını
+yapısal olarak engelliyor) bunu evrensel hale getirdi; canlı MCP'de sahne-gömülü bir segmentin
+`GameObject.Find`'la hâlâ bulunabilir olduğu (`stillFindableByName=True`) ama yeni guard'la
+doğru reddedildiği kanıtlandı. Ayrıca: `NetworkConveyorBuildBridge`'in 4 idempotency önbelleği
++ yetki sözlüğü artık `OnClientDisconnectCallback`'e yeni abone olunan `HandleClientDisconnected`
+ile ayrılan client için temizleniyor (talimatın "önbelleğin sınırsız büyümesini engelle"
+maddesi) — canlı MCP'de önce/sonra `TryGet`/`TryGetPlayerPermission` ile kanıtlandı; yeniden
+bağlanma, 13D.5'in `SendLateJoinSnapshot`'ının zaten her yeni bağlantı için koşulsuz
+tetiklenmesi sayesinde ek kod gerekmeden çalışıyor (NGO ilk-katılımı yeniden-bağlanmadan ayırt
+etmiyor, ve her yeniden bağlanan oyuncu yeni bir `clientId` alıyor — bilinçli politika kararı).
+`ExecuteBuildOnServerCore`'a, para harcandıktan sonra dünya mutasyonu tamamlanmadan istisna
+fırlarsa `AddFunds` ile iade eden bir try/catch eklendi (istisna canlı TETİKLENEMEDİ —
+`ConveyorDefinition.IsValid()` denenen en belirgin tetikleyiciyi zaten daha erken yakalıyor —
+bu yüzden sadece kod incelemesiyle doğrulandı, PASS olarak işaretlenmedi). Host bağlantısı
+kopması için: talimatın "host migration geliştirme" başlığı somut olarak sadece "client güvenli
+şekilde ana menüye dönmeli ve anlaşılır bildirim almalı" istiyordu — gerçek host migration
+projenin uzun süredir BİLİNÇLİ kapsam dışı kararıyla çelişeceğinden UYGULANMADI (bu yorum
+kullanıcıya önceden sorulmadı, burada bildiriliyor); `MultiplayerConnectionUI.OnClientDisconnected`'a
+sadece net bir bildirim + savunmacı `Shutdown()` eklendi (projenin ayrı bir ana menü sahnesi
+hiç yok, bu panel zaten bağlantı giriş noktası) — bu SADECE kod incelemesiyle doğrulandı (tek-
+host ortamında gerçek bir disconnect tetiklenemez). EditMode test sayısı 195'ten **202'ye**
+çıktı (202/202 PASS, +7 yeni — `IsClaimedForRemoval`/`ClaimForRemoval` + `IdempotencyCache.Purge`
+için, ikisi de NetworkObject/NetworkManager gerektirmiyor). Gerçek MCP Play Mode'da 10 host-only
+senaryo doğrulandı (tam liste `docs/STAGE_13D_TECHNICAL_PLAN.md` EK-21.8'de). **Dürüstçe
+belirtilmesi gereken sınırlar**: gerçek iki-client wire-round-trip testi YAPILMADI (13D.7'nin
+açık maddesi); build-rollback try/catch ve `MultiplayerConnectionUI` değişikliği SADECE kod
+incelemesiyle doğrulandı, canlı tetiklenerek değil. Ayrıntı, tam test tablosu ve kapsam dışı
+bırakılanlar `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-21 bölümünde; ertelenen manuel testler
+`docs/DEFERRED_MANUAL_TESTS.md`'nin "Aşama 13D.6" bölümünde.
+**13D.6 TAMAMLANDI.** Commit/push YAPILMADI. **13D.7'ye implementasyonuna BAŞLANMADI —
+kullanıcının ayrı onayı bekleniyor.**
+
+**000000e. En son geliştirme (bu oturum — Aşama 13D.7: Genel Entegrasyon ve Teknik Kapanış
+Denetimi)**: Kullanıcının beş bölümlük talimatı üzerine otonom MCP-first kapanış denetimi.
+**Bölüm 1 (kalan 13D.6 açıkları)**: disconnected-player item-drop yeniden canlı doğrulandı
+(değişmedi, Aşama 11C'den beri aynı); yetki-bypass-via-reconnect yapısal sınırı dürüstçe
+belgelendi (düzeltilmedi — `SetPlayerPermission` hâlâ hiçbir UI'dan erişilemeyen dormant API,
+kalıcı kimlik sistemi olmadan clientId-bazlı kısıtlama yapısal olarak aşılabilir, bilinçli
+kapsam kararı); **build-rollback zinciri üç katmana genişletildi** (`ConveyorPlacementController.
+PlaceModule`'a prefab'ın `ConveyorSegment`'siz olma durumuna karşı savunma + `Destroy`,
+`BuildChain`'in çok-döşemeli zincirinde yarıda kalan segmentleri temizleyen try/catch,
+`NetworkConveyorBuildBridge.ExecuteBuildOnServerCore`'un mevcut para-iade catch'inin segment/
+NetworkObject temizliğine genişletilmesi) ve **GERÇEK bir kontrollü hata enjeksiyonuyla canlı
+test edildi** (geçici bir kırık prefab ASSET'i ile: `ok=False`, tam para iadesi, sıfır orphan
+segment — 13D.6'nın "hiç canlı tetiklenemedi" notu böylece ÇÖZÜLDÜ); idempotency önbelleğinin
+tek bir uzun-bağlı client için 64 girdi sınırını (100 depolamada en eski 36'sı tahliye)
+AŞMADIĞI canlı doğrulanıp yeni bir EditMode testiyle kalıcı hale getirildi; host-disconnect
+bildirimi kod incelemesiyle yeniden onaylandı (değişmedi). **Bölüm 2 (tek-oyunculu genel
+regresyon, `WorkshopPrototype.unity`, canlı MCP Play Mode)**: düz/eğrili/eğimli inşa, makine/
+feeder/depo bağlantıları, akıllı yerleştirme+fiziksel bırakma, tam otomatik üretim zinciri,
+elektrik kesintisi+yeniden-güçlenme (35 segmentlik bir hatta 3/35 güçsüz kaldı, yükseltme
+sonrası 35/35 otomatik güçlendi), backpressure (depo doldu→makine `OutputReady`'de tıkandı→
+besleyicinin kendi `PendingItem`'ı elinde kaldı, sıfır kayıp→boşalınca kayıpsız drene oldu),
+yön değiştirme (dolu hat reddi + serbest hatta başarı), tekli/tüm-grup sökme (naif bir manuel
+test `DetachUpstreamReference`'ı atlayınca GERÇEK bir dangling-interface-referansı ürettiği
+CANLI kanıtlandı — 13D.3'ün kendi tasarım notunun doğruluğunu teyit etti — sonra gerçek
+`ConfirmRemoval` akışıyla düzeltilip doğru tamamlandı), dolu konveyör sökme (ürün güvenle
+serbest kaldı, kayıp yok), iade tutarları (her seferinde tam eşleşme), ekonomi/sipariş/
+genişletme (`OrderManager` tam accept→pack→complete→reward döngüsü, `FactoryExpansionManager.
+TryPurchase`) — **hepsi Gerçek teknik PASS**; `PackingStation`/`ShippingZone`'un kendi UI akışı
+sahnede eşleşen ürün bulunamadığından ayrıca tetiklenemedi (Test edilmedi, düşük risk, kod
+değişmedi). **Bölüm 3 (multiplayer genel entegrasyon)**: genuine iki-client wire-test bu turda
+da YAPILAMADI — `com.unity.multiplayer.playmode` paketi kurulu değil (kullanıcı onayı
+gerektirir), ve projede headless/komut-satırı client-bağlanma mekanizması yok, bu oturumda da
+computer-use/ekran-kontrol aracı yok; bunun yerine host-only build→reverse→remove döngüsü,
+disconnect-purge, `GatherNonSyncedWiring` bugünkü değişikliklerden sonra yeniden doğrulandı
+(Host-only PASS, genuine multiplayer PASS olarak sunulmuyor). **Bölüm 4 (performans)**: 6/56/
+106/206 segment ölçümleri Editör içinde (~2.0-2.7ms/frame, Gen0 GC çok düşük) — ama bu ölçekte
+Editör'ün kendi gürültüsü gerçek per-segment trendi gölgeliyor, temiz sinyal için standalone
+build gerekir (tahmin edilerek PASS yazılmadı, Test edilmedi). **Kapanış**: EditMode 202'den
+**205'e** çıktı (205/205 PASS, +3 yeni test — `Stage13D7_ClosureAuditTests`). Bu denetimde
+otonom düzeltilen kritik hata yok (rollback zinciri ilk denemede doğru çalıştı). Commit/push
+YAPILMADI. **13E'ye BAŞLANMADI.** Steam sistemlerine/gerçek kayıt dosyalarına dokunulmadı. Tam
+ayrıntı ve madde-bazlı kategorizasyon `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin EK-22 bölümünde;
+ertelenen manuel testler `docs/DEFERRED_MANUAL_TESTS.md`'nin "Aşama 13D.7" bölümünde.
+**13D.7 TAMAMLANDI. Aşama 13D durumu: Teknik implementasyon tamamlandı — gerçek multiplayer ve
+manuel kabul bekliyor** (bkz. 2026-12-22 kapanış kontrolü notu, yetki-bypass sorunu Aşama 25/26
+teknik borcu olarak `docs/ROADMAP.md`'ye kaydedildi).
 
 **0000. En son geliştirme (bu oturum — Aşama 10: Kayıt ve Yükleme Sistemi)**: Aşama 9,
 kullanıcı tarafından **22/22 testle onaylandı** (✅ tamamlandı). Yeni `Shiftworks.SaveSystem`

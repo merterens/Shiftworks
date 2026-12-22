@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
+using Shiftworks.Multiplayer;
 using UnityEngine;
 
 namespace Shiftworks.Conveyors
@@ -36,6 +37,15 @@ namespace Shiftworks.Conveyors
 
         public bool TryAccept(CarryableItem item)
         {
+            // (Stage 13D.4) Explicit, defense-in-depth authority gate — a non-host client's own
+            // conveyor must never feed this storage independently (see ConveyorSegment.
+            // Update()'s identical reasoning). The host's own call always passes;
+            // single-player is unaffected.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return false;
+            }
+
             if (item == null || acceptedItem == null || item.Definition != acceptedItem || IsFull)
             {
                 return false;
@@ -49,6 +59,15 @@ namespace Shiftworks.Conveyors
         public bool TryWithdraw(IInteractor interactor, out CarryableItem output)
         {
             output = null;
+
+            // (Stage 13D.4) Explicit, defense-in-depth authority gate — withdrawal is already
+            // always routed through NetworkItemInteractionBridge on a remote client (see
+            // PlayerInteractor), but this closes the same mutation path structurally in case
+            // anything ever calls it directly.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return false;
+            }
 
             if (StoredCount <= 0 || acceptedItem == null || acceptedItem.WorldPrefab == null || pickupSpawnPoint == null)
             {

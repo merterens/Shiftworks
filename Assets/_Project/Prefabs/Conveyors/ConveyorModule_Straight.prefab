@@ -100,6 +100,8 @@ GameObject:
   m_Component:
   - component: {fileID: 4290551116814272759}
   - component: {fileID: 2708713987882031686}
+  - component: {fileID: 1131427774317766251}
+  - component: {fileID: 6106175445591978452}
   m_Layer: 0
   m_Name: ConveyorModule_Straight
   m_TagString: Untagged
@@ -152,6 +154,47 @@ MonoBehaviour:
   detectionHalfWidth: 0.4
   detectionHalfHeight: 0.35
   detectionHeightOffset: 0.25
+--- !u!114 &1131427774317766251
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2667547395765065494}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 0
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 1
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &6106175445591978452
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2667547395765065494}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d62aedf9ff963fa46822881d2b492f47, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Multiplayer.NetworkConveyorModuleSync
+  ShowTopMostFoldoutHeaderGroup: 1
+  segment: {fileID: 2708713987882031686}
 --- !u!1 &2783316984514002103
 GameObject:
   m_ObjectHideFlags: 0

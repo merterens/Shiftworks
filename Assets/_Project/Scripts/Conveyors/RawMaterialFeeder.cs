@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Shiftworks.Core.Interaction;
 using Shiftworks.Items;
+using Shiftworks.Multiplayer;
 using UnityEngine;
 
 namespace Shiftworks.Conveyors
@@ -20,6 +21,13 @@ namespace Shiftworks.Conveyors
         [SerializeField] private MonoBehaviour outputReceiverBehaviour;
 
         public int Stock => stock;
+
+        /// <summary>(Stage 13D.4) Read-only peek for NetworkRawMaterialFeederSync — the exact
+        /// same "outside code only ever reads, never mutates" rule MachineController.
+        /// PendingOutput already follows. Lets the host's sync component notice a freshly
+        /// spawned raw material and NetworkObject.Spawn it exactly once, the same pattern
+        /// NetworkMachineController already uses for a machine's own output.</summary>
+        public CarryableItem PendingItem => _pendingItem;
 
         /// <summary>(Stage 10) Overwrites remaining stock for a save restore. Any in-flight
         /// _pendingItem (an item already spawned from stock but not yet handed to the first
@@ -50,6 +58,14 @@ namespace Shiftworks.Conveyors
 
         private void Update()
         {
+            // (Stage 13D.4) A non-host client must never spawn/feed its own independent raw
+            // material — see ConveyorSegment.Update()'s identical gate for the full reasoning.
+            // Single-player (no bridge) is unaffected.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return;
+            }
+
             if (_pendingItem == null)
             {
                 if (stock <= 0 || feedItem == null || feedItem.WorldPrefab == null || spawnPoint == null)

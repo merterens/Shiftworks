@@ -39,5 +39,23 @@ namespace Shiftworks.Tests.EditMode
 
             method.Invoke(target, null);
         }
+
+        /// <summary>(Stage 13D.4) Sets a `{ get; private set; }` static property — used to fake
+        /// NetworkEconomyBridge.Instance so SimulationAuthority.IsAuthoritative can be forced
+        /// false in EditMode without any real NetworkManager/Play Mode (NetworkBehaviour.IsServer
+        /// is confirmed safe to read on an unspawned, AddComponent-only instance — it returns
+        /// false rather than throwing).</summary>
+        public static void SetStaticProperty(System.Type type, string propertyName, object value)
+        {
+            PropertyInfo property = type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)
+                ?? type.GetProperty(propertyName, BindingFlags.NonPublic | BindingFlags.Static);
+
+            if (property == null)
+            {
+                throw new System.MissingMemberException(type.FullName, propertyName);
+            }
+
+            property.GetSetMethod(true).Invoke(null, new[] { value });
+        }
     }
 }

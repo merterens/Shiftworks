@@ -205,6 +205,30 @@ namespace Shiftworks.Multiplayer
                 return;
             }
 
+            // (Stage 13D.6) Was fully connected and is now not — either from the "Bağlantıyı
+            // Kes" button (which already set its own transient message BEFORE calling
+            // Shutdown(), so _transientTimer > 0f here and this branch is skipped, leaving
+            // that message on screen untouched) or an involuntary drop: the host ended its
+            // session, or the network connection itself was lost. A client never gets this
+            // callback for ANY other player disconnecting — NGO only fires it for the local
+            // client's own connection — so reaching here with no transient message already
+            // showing always means "I am the one who just got disconnected, and I didn't
+            // click the button." The project has no separate main-menu scene to return to
+            // (this panel IS the connect/disconnect entry point), so "safely return to the
+            // main menu" is this panel's own not-connected state — which NetworkManager.
+            // Shutdown() (defensive; NGO usually already tears itself down on a lost
+            // connection, but never assume) plus this explicit message deliver honestly.
+            if (_transientTimer <= 0f)
+            {
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                {
+                    NetworkManager.Singleton.Shutdown();
+                }
+
+                ShowTransientStatus("Durum: Bağlantı kesildi (host oturumu sona erdi veya bağlantı koptu)");
+                return;
+            }
+
             RefreshStatus();
         }
 

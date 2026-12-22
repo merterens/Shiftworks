@@ -299,6 +299,7 @@ GameObject:
   - component: {fileID: 5631270459408496484}
   - component: {fileID: 2014305577909034144}
   - component: {fileID: 8375498878382099614}
+  - component: {fileID: 1283635161730278271}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -420,10 +421,30 @@ MonoBehaviour:
   promptUI: {fileID: 3894965421727982498}
   maxPointDistance: 10
   maxRouteLength: 30
+  snapDistance: 0.75
+  curvatureTapStepDegrees: 4
+  curvatureHoldDegreesPerSecond: 45
+  maxManualCurvatureDegrees: 75
   validPreviewMaterial: {fileID: 2100000, guid: c441553332bb7ef4a9b47e4d19e97afb, type: 2}
   invalidPreviewMaterial: {fileID: 2100000, guid: c63a5ca314e32ff4c9b68e4edc9240b1, type: 2}
   cornerVisualPrefab: {fileID: 2947963697016660151, guid: 27db815b095a8f84a92d7e6ae47af522, type: 3}
   debugLogging: 1
+--- !u!114 &1283635161730278271
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4874748468761580265}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cff0814320a820f4f8f9874a8af576bc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Player.ConveyorRemovalController
+  cameraTransform: {fileID: 4033263168229390889}
+  promptUI: {fileID: 3894965421727982498}
+  interactionDistance: 8
+  highlightColor: {r: 1, g: 0, b: 0, a: 1}
 --- !u!1 &7803599095204001651
 GameObject:
   m_ObjectHideFlags: 0

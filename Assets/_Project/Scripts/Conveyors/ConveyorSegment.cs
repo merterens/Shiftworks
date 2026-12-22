@@ -90,11 +90,33 @@ namespace Shiftworks.Conveyors
         /// for machines/orders/items. Empty for scene-baked segments.</summary>
         public string SourceDefinitionId { get; private set; } = "";
 
-        /// <summary>(Stage 13A) Which logical conveyor LINE this segment belongs to — a line
-        /// is the player-facing "one belt from A to B" the hybrid build mode (13B) will
-        /// create as several of these segments sharing one LineId. Empty until 13B actually
-        /// assigns one; a single segment with no line is valid (LineId stays "").</summary>
+        /// <summary>(Stage 13A, two-identity split added Stage 13D.1) Which logical conveyor
+        /// LINE this segment belongs to RIGHT NOW — a line is the player-facing "one belt
+        /// from A to B" the hybrid build mode (13B) creates as several of these segments
+        /// sharing one LineId. Unlike OriginalBuildId below, this CAN change after
+        /// construction: a partial removal (13D.1) that splits a physical chain into two
+        /// disconnected pieces reassigns one of the two pieces a brand-new LineId (see
+        /// ConveyorLineSplit), so ConveyorLineReversal's single-head/single-tail assumption
+        /// keeps holding for every LineId. Empty until 13B actually assigns one; a single
+        /// segment with no line is valid (LineId stays "").</summary>
         public string LineId { get; private set; } = "";
+
+        /// <summary>(Stage 13D.1) The UNCHANGING identity of the original construction batch
+        /// this segment was built as part of — set once, at MarkAsPlayerPlaced time, to the
+        /// same value LineId started with, and NEVER reassigned afterward, even across a
+        /// later LineId split. This is what "tüm inşa grubunu sök" (remove the whole
+        /// originally-approved build group) scopes against instead of the possibly-already-
+        /// split LineId — a mid-line removal fragments LineId into two pieces, but both
+        /// pieces must still report the SAME OriginalBuildId they always had. Two
+        /// independently-built groups that later become physically connected to each other
+        /// (one's Output snapped onto the other's open end) must never have this merged —
+        /// each keeps its own OriginalBuildId forever, exactly like LineId already never
+        /// merges (see ConveyorLineReversal's "connected to real equipment" rejection, which
+        /// this mirrors at the identity level). Empty for every scene-baked starter segment
+        /// (those never call MarkAsPlayerPlaced), so a starter's own "whole group" selection
+        /// naturally degrades to just itself — see ComputeSelection's IsPlayerPlaced guard in
+        /// ConveyorRemovalController, not a special case here.</summary>
+        public string OriginalBuildId { get; private set; } = "";
 
         /// <summary>(Stage 13A) The price actually paid for this instance at placement time
         /// — captured once, never recomputed from the (possibly later-tuned) definition's
@@ -194,6 +216,7 @@ namespace Shiftworks.Conveyors
             InstanceId = instanceId;
             SourceDefinitionId = sourceDefinitionId;
             LineId = lineId;
+            OriginalBuildId = lineId;
             PurchaseCost = purchaseCost;
             _powerPerMeterKw = powerPerMeterKw;
 
@@ -219,6 +242,52 @@ namespace Shiftworks.Conveyors
             IsRemovable = removable;
         }
 
+        /// <summary>(Stage 13D.1) ConveyorLineSplit's only per-segment primitive — reassigns
+        /// just the CURRENT physical-line identity after a removal fragments a chain,
+        /// deliberately never touching OriginalBuildId (see that property's own doc for why
+        /// the two must stay independent). No-op for a segment that was never player-placed
+        /// (a scene starter has no LineId to split in the first place).</summary>
+        public void AssignSplitLineId(string newLineId)
+        {
+            if (!IsPlayerPlaced)
+            {
+                return;
+            }
+
+            LineId = newLineId;
+        }
+
+        /// <summary>(Stage 13D.2) The sole entry point ConveyorRemovalController uses to clear
+        /// this segment's occupant before destroying it. Deliberately NOT ClearOccupant() —
+        /// that method Destroy()s the item (it exists for Stage 10's "wipe stale state before a
+        /// load restore" need, a completely different intent) and using it here would be
+        /// exactly the "ürün kaybı" (product loss) Stage 13D.2 explicitly forbids. Instead this
+        /// reuses CarryableItem.ReleaseFromDeadEnd() — the SAME Stage 13C.9 method TryHandOff's
+        /// own dead-end path already calls — which drops the item back to normal, player-
+        /// pickable physics exactly where it already sits; no new CarryableItem API needed.
+        ///
+        /// Also disables this component's own Update() immediately (enabled = false): Destroy()
+        /// itself is deferred to end-of-frame, so without this, this same segment's own
+        /// TryAutoDetectDroppedItem could in principle run once more THIS frame and immediately
+        /// re-swallow the very item just released into its own detection box (the exact
+        /// infinite release/re-accept risk _lastReleasedOccupant already guards against for a
+        /// segment that stays alive — belt and braces here, since this segment is about to be
+        /// destroyed anyway and never needs to Update() again). _lastReleasedOccupant is set
+        /// too, for the same defense-in-depth reason. No-op (but still disables Update) if
+        /// already empty.</summary>
+        public void ReleaseOccupantForRemoval()
+        {
+            if (_occupant != null)
+            {
+                _occupant.ReleaseFromDeadEnd();
+                _lastReleasedOccupant = _occupant;
+                _occupant = null;
+                _progress = 0f;
+            }
+
+            enabled = false;
+        }
+
         /// <summary>(Stage 13B) Wires this segment's downstream hand-off AFTER construction —
         /// needed because a player-placed chain is built one Instantiate() at a time (each
         /// new segment's own receiver is the NEXT one, not yet existing when the first is
@@ -232,11 +301,16 @@ namespace Shiftworks.Conveyors
             _nextReceiver = receiverBehaviour as IConveyorReceiver;
         }
 
-        /// <summary>(Stage 13C.3, Decision 4) Only a player-placed, free-standing line is
-        /// ever offered manual reversal — a scene-baked starter segment stays part of the
-        /// fixed template line, and a non-host client never sees it either (conveyors aren't
-        /// network-synced yet, same authority boundary ConveyorPlacementController.BeginBuildMode
-        /// already enforces for building).</summary>
+        /// <summary>(Stage 13C.3, Decision 4; relaxed Stage 13D.3) Only a player-placed,
+        /// free-standing line is ever offered manual reversal — a scene-baked starter segment
+        /// stays part of the fixed template line. A non-host client USED to be refused outright
+        /// (conveyors weren't network-synced at all yet); now that NetworkConveyorBuildBridge
+        /// exists it can request a reversal too — the bridge's own host-side validation (not
+        /// this property) is what actually keeps it safe, so interaction is allowed here
+        /// whenever the bridge is present, regardless of SimulationAuthority. Without a build
+        /// bridge in the scene this falls back to the original host-only rule, so a stray
+        /// NetworkEconomyBridge with no matching build bridge yet can't accidentally let a
+        /// client touch reversal through some other path.</summary>
         public bool CanReverseDirection
         {
             get
@@ -246,19 +320,30 @@ namespace Shiftworks.Conveyors
                     return false;
                 }
 
-                NetworkEconomyBridge bridge = NetworkEconomyBridge.Instance;
-                return bridge == null || bridge.IsServer;
+                return NetworkConveyorBuildBridge.Instance != null || SimulationAuthority.IsAuthoritative;
             }
         }
 
         /// <summary>(Stage 13C.3) Player-facing entry point — every actual check (occupancy,
         /// "is this line really free", atomicity) lives in ConveyorLineReversal so there is
-        /// exactly one place that logic exists; this only reports the result.</summary>
+        /// exactly one place that logic exists; this only reports the result. (Stage 13D.3)
+        /// When a build bridge exists, routes through it instead so a remote client's request
+        /// is re-validated host-side (sender permission/distance, idempotency) before
+        /// ConveyorLineReversal ever runs — the host's OWN request still resolves synchronously
+        /// inside the bridge, so this is the only call site needed for both.</summary>
         public void RequestDirectionReversal()
         {
-            _gameHud?.ShowNotification(ConveyorLineReversal.TryReverseLine(LineId, out string reason)
+            NetworkConveyorBuildBridge bridge = NetworkConveyorBuildBridge.Instance;
+            if (bridge != null)
+            {
+                bridge.RequestReverse(LineId, (success, reason) =>
+                    _gameHud?.ShowNotification(success ? "Konveyör hattının yönü değiştirildi." : reason));
+                return;
+            }
+
+            _gameHud?.ShowNotification(ConveyorLineReversal.TryReverseLine(LineId, out string localReason)
                 ? "Konveyör hattının yönü değiştirildi."
-                : reason);
+                : localReason);
         }
 
         /// <summary>(Stage 13C.3) ConveyorLineReversal's only per-segment primitive: swaps
@@ -291,6 +376,26 @@ namespace Shiftworks.Conveyors
             refundAmount = PurchaseCost;
             return true;
         }
+
+        /// <summary>(Stage 13D.6) Guards against two concurrent removal requests (e.g. two
+        /// different players, or a retried RPC the idempotency cache did not catch because it
+        /// arrived under a different reqId) both resolving to this SAME still-alive segment
+        /// before either one's Destroy()/Despawn() actually takes effect. Unlike RefundClaimed,
+        /// this applies to EVERY segment, including $0 starter ones (RefundClaimed is only ever
+        /// set for a refundable, player-placed, PurchaseCost&gt;0 instance — it would never catch
+        /// a double-removal of a free starter segment). The caller MUST check
+        /// IsClaimedForRemoval for every target in a whole removal selection BEFORE calling
+        /// ClaimForRemoval on any of them, so a selection that turns out to contain an
+        /// already-claimed segment can be rejected atomically with zero side effects, instead of
+        /// leaving the earlier targets in the same selection permanently claimed-but-never-
+        /// actually-removed.</summary>
+        public bool IsClaimedForRemoval { get; private set; }
+
+        /// <summary>(Stage 13D.6) See IsClaimedForRemoval. Callers must already have confirmed
+        /// !IsClaimedForRemoval for every target in the same selection first — this itself never
+        /// refuses, since by the time it's called the selection is already committed to
+        /// completing (no further failure branch follows), so there is nothing to roll back.</summary>
+        public void ClaimForRemoval() => IsClaimedForRemoval = true;
 
         /// <summary>(Stage 13A) IConveyorConnectable — Input at startPoint, Output at
         /// endPoint. Output.IsConnected reflects the SAME nextReceiverBehaviour wiring
@@ -339,6 +444,16 @@ namespace Shiftworks.Conveyors
         /// changing it (see Stage 13C.7 report).</summary>
         public bool TryAcceptAtProgress(CarryableItem item, float progress)
         {
+            // (Stage 13D.4) Explicit, defense-in-depth authority gate — a non-host client must
+            // never mutate a segment's occupancy itself, regardless of which path got here
+            // (automated hand-off, smart placement, or anything added later). The host's own
+            // call (including inside NetworkConveyorBuildBridge's RPC handlers) always passes;
+            // single-player (no bridge at all) is unaffected.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return false;
+            }
+
             if (IsOccupied || item == null || !RequestPower())
             {
                 return false;
@@ -459,6 +574,19 @@ namespace Shiftworks.Conveyors
         private void Update()
         {
             AnimateMarkers();
+
+            // (Stage 13D.4) Host-authoritative production: a non-host client must never run
+            // its own independent copy of this segment's simulation (power draw, auto-detect,
+            // movement, hand-off) — only the host's real occupant/progress matters, replicated
+            // to every client via the occupant CarryableItem's own NetworkTransform/
+            // NetworkRigidbody (Server-authority mode) once it is actually network-spawned.
+            // AnimateMarkers() stays unguarded above (purely cosmetic, never reads/writes
+            // shared state). Single-player (SimulationAuthority.IsAuthoritative == true, no
+            // bridge at all) is completely unaffected — this is a pure addition.
+            if (!SimulationAuthority.IsAuthoritative)
+            {
+                return;
+            }
 
             if (_occupant == null)
             {
