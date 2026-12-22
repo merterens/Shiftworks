@@ -80,13 +80,16 @@ namespace Shiftworks.Conveyors
         /// <summary>(Stage 13A) IConveyorConnectable — a storage bin is a pure terminal
         /// sink, so it only ever offers a single Input point (no dedicated marker exists
         /// today, so this falls back to the bin's own transform); it has no conveyor Output
-        /// (withdrawal is a manual player action, not a belt hand-off).</summary>
+        /// (withdrawal is a manual player action, not a belt hand-off).
+        /// (Stage 13C post-closure fix) IsConnected now reflects the REAL scene-wide wiring via
+        /// ConveyorConnectionFinder.IsInputOccupied instead of a permanently-false
+        /// placeholder.</summary>
         public IReadOnlyList<ConveyorConnectionPoint> GetConnectionPoints()
         {
             return new[]
             {
                 new ConveyorConnectionPoint($"{GetInstanceID()}:Input", ConnectionPointKind.Input,
-                    transform.position, -transform.forward, false, this),
+                    transform.position, -transform.forward, ConveyorConnectionFinder.IsInputOccupied(this), this),
             };
         }
     }

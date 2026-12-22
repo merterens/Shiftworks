@@ -97,8 +97,19 @@ namespace Shiftworks.Conveyors
             return new[]
             {
                 new ConveyorConnectionPoint($"{GetInstanceID()}:Output", ConnectionPointKind.Output,
-                    spawnPoint.position, spawnPoint.forward, outputConnected, this),
+                    spawnPoint.position, spawnPoint.forward, outputConnected, this,
+                    outputConnected ? outputReceiverBehaviour : null),
             };
+        }
+
+        /// <summary>(Stage 13C) Wires this feeder's output AFTER construction — the
+        /// IConveyorConnectable equivalent of ConveyorSegment.SetNextReceiver, needed so a
+        /// player-built conveyor's start can snap onto this feeder's output point (Stage
+        /// 13C.2's smart connections) instead of only ever being set once in the Inspector.</summary>
+        public void SetOutputReceiver(MonoBehaviour receiverBehaviour)
+        {
+            outputReceiverBehaviour = receiverBehaviour;
+            _outputReceiver = receiverBehaviour as IConveyorReceiver;
         }
     }
 }

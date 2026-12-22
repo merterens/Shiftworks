@@ -51,6 +51,7 @@ namespace Shiftworks.Player
         private ConveyorPlacementController _conveyorPlacementController;
         private IInteractable _currentTarget;
         private CarryableItem _carriedItem;
+        private GameHUD _gameHud;
 
         private void Awake()
         {
@@ -58,6 +59,7 @@ namespace Shiftworks.Player
             _firstPersonController = GetComponent<FirstPersonController>();
             _machinePlacementController = GetComponent<MachinePlacementController>();
             _conveyorPlacementController = GetComponent<ConveyorPlacementController>();
+            _gameHud = FindFirstObjectByType<GameHUD>();
         }
 
         private void Update()
@@ -242,6 +244,12 @@ namespace Shiftworks.Player
             if (_currentTarget is ConveyorShopTerminal conveyorTerminal)
             {
                 HandleConveyorTerminalInteraction(conveyorTerminal);
+                return;
+            }
+
+            if (_currentTarget is ConveyorSegmentInteractionForwarder conveyorReversal)
+            {
+                conveyorReversal.Interact(this);
                 return;
             }
 
@@ -516,8 +524,10 @@ namespace Shiftworks.Player
         {
             if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
             {
-                RequestDrop(_carriedItem);
-                _carriedItem = null;
+                if (RequestDrop(_carriedItem))
+                {
+                    _carriedItem = null;
+                }
             }
             else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             {
@@ -579,19 +589,99 @@ namespace Shiftworks.Player
         // special-cased above).
         private void RequestInteraction(IInteractable target) => target.Interact(this);
 
-        /// <summary>(Stage 11C-1) Routes through NetworkItemInteractionBridge when present —
-        /// fire-and-forget (see the bridge's own class doc comment for why Drop/Throw never
-        /// need a confirm round-trip the way pickup does).</summary>
-        private void RequestDrop(CarryableItem item)
+        /// <summary>(Stage 11C-1, Stage 13C.7 smart placement) Routes through
+        /// NetworkItemInteractionBridge when present — fire-and-forget, UNCHANGED from
+        /// before (see the bridge's own class doc comment for why Drop/Throw never need a
+        /// confirm round-trip the way pickup does); Stage 13C.7's smart placement is a
+        /// single-player-only addition (see TryPlaceOnConveyor's doc) and never runs on
+        /// this path, per the explicit instruction to preserve the existing multiplayer
+        /// contract and record the gap in the Stage 13D plan instead.
+        ///
+        /// Returns true if the item actually left the player's hand (smart-placed onto a
+        /// conveyor, physically dropped, or handed to the network bridge) — false only when
+        /// a smart-placement attempt was explicitly rejected (full/unpowered target), in
+        /// which case the item must stay held. The caller is responsible for only clearing
+        /// its own _carriedItem reference when this returns true.</summary>
+        private bool RequestDrop(CarryableItem item)
         {
             NetworkItemInteractionBridge bridge = NetworkItemInteractionBridge.Instance;
             if (bridge != null)
             {
                 bridge.RequestDrop(item);
-                return;
+                return true;
             }
 
+            switch (TryPlaceOnConveyor(item))
+            {
+                case ConveyorPlacementOutcome.Placed:
+                    return true;
+                case ConveyorPlacementOutcome.Rejected:
+                    return false;
+                default:
+                    item.Drop();
+                    return true;
+            }
+        }
+
+        private enum ConveyorPlacementOutcome { NoTarget, Placed, Rejected }
+
+        /// <summary>(Stage 13C.7, "Bölüm B: Akıllı konveyör yerleştirme") Looked at while
+        /// carrying an item and the existing drop control (G) is pressed: if the player's
+        /// existing interaction raycast (same cameraTransform/interactionDistance/
+        /// InteractionLayerMask UpdateLookTarget already uses — no new raycast system, no
+        /// new key) lands on a conveyor segment, places the item directly onto that exact
+        /// segment's real movement path at the progress closest to where the player was
+        /// looking (ConveyorSegment.ComputeProgressFor/TryAcceptAtProgress — never always
+        /// the line's start). A single raycast already gives "within interaction distance"
+        /// and "no wall/obstacle in between" for free (the ray stops at the first collider,
+        /// so a blocking wall is hit instead of the conveyor behind it). Reuses
+        /// ConveyorSegment's existing TryAcceptAtProgress for the actual accept/reject
+        /// decision — same occupancy+power gate as every other caller, no parallel item
+        /// system, no silent change to the "no power → no acceptance" contract (see Stage
+        /// 13C.7 report). Looking at anything that isn't a ConveyorSegment (ground, a
+        /// machine, empty air, out of range) returns NoTarget so the caller falls through to
+        /// the unchanged physical Drop().</summary>
+        private ConveyorPlacementOutcome TryPlaceOnConveyor(CarryableItem item)
+        {
+            if (!Physics.Raycast(cameraTransform.position, cameraTransform.forward, out RaycastHit hit,
+                    interactionDistance, InteractionLayerMask))
+            {
+                return ConveyorPlacementOutcome.NoTarget;
+            }
+
+            ConveyorSegment segment = hit.collider.GetComponentInParent<ConveyorSegment>();
+            if (segment == null)
+            {
+                return ConveyorPlacementOutcome.NoTarget;
+            }
+
+            // (Stage 13C.7 Section 11: atomic, duplication-safe ownership transfer) Checked
+            // BEFORE item.Drop() — TryAcceptAtProgress itself requires the item to already be
+            // not-held (BeginAutomatedTransport's own long-standing guard), so dropping first
+            // and only THEN finding out the target was full would either strand the item on
+            // the floor or require picking it back up — neither is the "stays safely in the
+            // player's hand" contract Section 11 asks for. Nothing can run between this check
+            // and the Drop()+TryAcceptAtProgress pair below (single-threaded, same frame), so
+            // there is no race where the answer could change in between.
+            if (!segment.CanAcceptItemNow())
+            {
+                _gameHud?.ShowNotification(segment.IsOccupied
+                    ? "Bu konveyör dolu — ürün elinizde kaldı."
+                    : "Bu konveyörde elektrik yok — ürün elinizde kaldı.");
+                return ConveyorPlacementOutcome.Rejected;
+            }
+
+            float progress = segment.ComputeProgressFor(hit.point);
             item.Drop();
+            if (segment.TryAcceptAtProgress(item, progress))
+            {
+                return ConveyorPlacementOutcome.Placed;
+            }
+
+            // Unreachable in practice (CanAcceptItemNow and TryAcceptAtProgress share the exact
+            // same gate and nothing runs in between), but never leave a dropped item ownerless
+            // if it somehow were reached.
+            return ConveyorPlacementOutcome.NoTarget;
         }
 
         private void RequestThrow(CarryableItem item, Vector3 velocity)

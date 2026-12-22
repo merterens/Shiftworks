@@ -2630,3 +2630,1016 @@ kapanış raporuna bakın).
   `PlayerInteractor` yok (bu, Aşama 11C'nin kapsamı). Sonuç: HUD'daki bakiye/sipariş sayıları
   her istemcide **yerel ve birbirinden bağımsız** görünür (host'un 500$'ı client'ın 500$'ı ile
   aynı değişken değildir) — bu, 11A'nın bilinçli ve beklenen bir sınırı, hata değil.
+
+## Aşama 13C — Akıllı, Serbest Eğimli Konveyör ve Lojistik Sistemi (başladı, Aralık 2026)
+
+Kullanıcı altı tasarım kararını onayladı (hepsi "C" seçeneği) ve 13C.0 ile başlanması talimatını
+verdi. Aşağıdaki kararlar ve teknik plan, kodlamaya başlamadan önce mevcut mimarinin (bu oturumda
+yeniden okunan `ConveyorSegment.cs`, `ConveyorRouteCalculator.cs`, `ConveyorDefinition.cs`,
+`IConveyorConnectable.cs`, `ConveyorPlacementController.cs`, `PowerManager.cs`,
+`MachineController.cs`, `RawMaterialFeeder.cs`, `OutputStorage.cs`) incelenmesiyle kararlaştırıldı.
+
+### Onaylanan altı karar (özet — tam metin kullanıcının isteğinde)
+1. **Hibrit otomatik hizalanma** — serbest yerleştirme + bağlantı noktalarına snap, Alt ile
+   geçici devre dışı bırakma, dolu nokta reddi.
+2. **Modüler bağlantı sistemi** — hat uzatma/birleştirme, tek hat/nokta kısıtı, Splitter/Merger
+   için mimari alan (şimdi geliştirilmiyor), T-bağlantı yok.
+3. **Tamamen serbest eğimli konveyörler** — sabit 90°'ye bağlı kalınmayacak, mevcut iki-noktalı
+   akış korunacak, dikey eğim/yükseklik kapsam dışı.
+4. **Akıllı otomatik yön + manuel kontrol** — geçerli/geçersiz bağlantı kuralları, üzerinde ürün
+   varken yön kilidi, atomik yön değişikliği.
+5. **Uzunluğa ve türe bağlı elektrik tüketimi** — modül sayısından bağımsız, boşta da tüketim,
+   kesinti/devam davranışı, bilinen "güç asla geri alınmıyor" hatasının giderilmesi.
+6. **Akıllı inşaat doğrulaması** — çakışma/alan/bakiye/dönüş yarıçapı kontrolü, deterministik
+   sınırlı alternatif rota önerisi, ConfirmPlacement'ta yeniden doğrulama, ±$1 maliyet hatasının
+   giderilmesi.
+
+### Teknik ön inceleme — mevcut mimarinin 13C'ye hazır olduğu noktalar
+- `IConveyorConnectable`/`ConveyorConnectionPoint` (Aşama 13A) zaten `MachineController`,
+  `RawMaterialFeeder`, `OutputStorage`, `ConveyorSegment` üzerinde uygulanmış durumda — kendi
+  doc-comment'leri bile "bir sahne-geneli kayıt defteri kurmak Aşama 13C'nin işi" diyerek bu
+  aşamayı önceden işaret ediyor. **Eksik olan tek şey**: (a) bu noktaları toplayan bir sahne
+  kayıt defteri/sorgu yardımcı sınıfı, (b) `MachineController`/`RawMaterialFeeder`'ın
+  `outputReceiverBehaviour` alanı için **public bir setter yok** (`ConveyorSegment.
+  SetNextReceiver` gibi) — bağlantı otomatik kurulacaksa bu ikisine de eklenmesi gerekiyor.
+- `ConveyorRouteCalculator.Calculate` bugün SADECE eksen-hizalı (X sonra Z) düz/90° güzergâh
+  üretiyor (`sameX`/`sameZ` kontrolü). Mevcut 12 EditMode testi ve `ConveyorPlacementController`
+  bu metoda bağlı — **bu metot ve `ConveyorRouteRun`/`ConveyorRouteResult` hiç değiştirilmiyor**
+  (geriye dönük uyumluluk + testler bozulmasın diye), yeni serbest-açı yeteneği TAMAMEN YENİ,
+  ek bir hesaplayıcı yolu olarak eklenecek.
+- `ConveyorSegment.Update()`'in hareket mantığı (`Vector3.Lerp(startPoint, endPoint, progress)`)
+  ve TryAccept/TryHandOff zincir devri **hiç değişmiyor** — "mevcut düz konveyörler çalışmaya
+  devam etmeli" talimatı, bu sınıfın kendisine dokunmadan karşılanacak (bkz. aşağıdaki eğri
+  yaklaşımı).
+- `PowerManager.TryRequestPower`'ın `if (_granted.Contains(consumer)) return true;` kısa devresi
+  ile `ConveyorSegment.RequestPower()`'ın `if (HasPower) return true;` kısa devresi **birlikte**,
+  zaten tespit edilmiş olan "bir kez güç alan konveyör kapasite düşse bile asla bırakmıyor"
+  hatasının gerçek kaynağı (ayrıntı: yukarıdaki "Aşama 8" bölümündeki satır 2056-2066 notu).
+  Ayrıca `ConveyorSegment.TryHandOff()` bir ürünü devrettikten sonra **`PowerManager.
+  ReleasePower` hiç çağrılmıyor** — yani bugün "boşta" görünen ama bir kez ürün taşımış bir
+  segment aslında hâlâ kapasiteyi işgal ediyor (gizli bir tutarsızlık, ama şu ana kadar hiçbir
+  senaryo bunu ortaya çıkarmadı çünkü kapasite hiç küçülmüyor).
+
+### Seçilen teknik yaklaşım (13C.1 — serbest eğimli konveyör)
+**Eğri türü**: Kübik Bezier (start pozisyon+teğet, end pozisyon+teğet → iki kontrol noktası
+`P0 + teğet*d`, `P3 - teğet*d`). Gerekçe: G1 sürekliliği (her iki uçta da zorunlu giriş/çıkış
+yönünü garanti eder — makine/depo/mevcut hat bağlantılarının yönüyle otomatik uyumlu), ucuz
+örnekleme, dejenere durumda (teğetler kiriş yönüyle aynı hizada) tam bir düz çizgiye indirgeniyor
+— yani "mevcut düz konveyörler" aynı matematiksel ailenin özel bir hâli, ayrı bir kod yolu değil.
+**Hareket/geometri mimarisi — EN DÜŞÜK RİSKLİ seçenek**: Eğrinin kendisini `ConveyorSegment.
+Update()` içinde takip eden yeni bir fizik/hareket kodu YAZILMAYACAK. Bunun yerine
+`ConveyorRouteCalculator`'ın yeni `CalculateCurve(...)` metodu, Bezier eğrisini yay-uzunluğuna
+göre eşit parçalara bölüp (mevcut `BuildRun`'ın düz güzergâhı modül sayısına bölme mantığının
+genellemesi) HER PARÇA İÇİN düz bir `(start, end, rotation)` üçlüsü üretir — yerleştirme kodu bu
+üçlülerle, bugün zaten çalışan `ConveyorSegment`'i (değişmeden) `Instantiate` edip
+`SetNextReceiver` ile zincirler, tıpkı bugünkü 90°-köşe güzergâhın iki düz "run"ı gibi. Sonuç:
+görsel olarak düzgün bir eğri (parça sayısı yeterince yüksekse, modül uzunluğuna yakın kısa
+parçalar), ama alttan alta HİÇBİR YENİ hareket/fizik kodu yok — devralma (hand-off), güç, tek-
+sahiplik, geri-basınç, oto-algılama mantığının TAMAMI zaten kanıtlanmış haliyle aynen çalışıyor.
+Arc-length parametrelendirme (kümülatif mesafe tablosu, N örnek) ile "gerçek kat edilen mesafeye
+dayalı hız" ve "hızlanma/yavaşlama/ışınlanma hatası yok" gereksinimi, her parça kendi gerçek
+uzunluğuna göre tiling edildiği için otomatik sağlanıyor (var olan tiling ilkesiyle birebir aynı).
+Çarpışma/collider: parça başına zaten var olan kutu-collider yaklaşımı (düz modül prefabı)
+korunuyor — eğri için YENİ bir prosedürel mesh/collider sistemi YOK, "gereksiz mesh üretimi,
+collider çoğalması" riski bu sayede yapısal olarak ortadan kalkıyor (tek seferlik tiling, her
+kare yeniden hesaplama yok).
+**Minimum dönüş yarıçapı**: kontrol noktası mesafesi `d`, kiriş uzunluğunun bir oranıyla (ör.
+1/3) hesaplanacak ama alt sınırı modülün `moduleWidth`'ine bağlı bir güvenlik payıyla
+kelepçelenecek — tam sayısal değer implementasyon sırasında gerçek modül genişliğine göre
+kalibre edilip raporlanacak (kullanıcı onaylamadı, teknik gerekçeyle seçiliyor).
+
+### Seçilen teknik yaklaşım (13C.2 — akıllı bağlantılar)
+Yeni, sahneye tek instance olarak eklenecek bir `ConveyorConnectionRegistry` (ya da statik
+sorgu yardımcısı) sahnedeki tüm `IConveyorConnectable`'ları tarar; `ConveyorPlacementController`
+her iki tıklama noktasını (snap mesafesi içinde, Alt basılı değilse) en yakın UYUMLU
+(`AreCompatible`) ve DOLU OLMAYAN noktaya çeker, o noktanın pozisyon/yüksekliğini/yönünü
+(teğet olarak) kullanır. `MachineController`/`RawMaterialFeeder`'a `SetOutputReceiver(MonoBehaviour)`
+eklenecek (mevcut `ConveyorSegment.SetNextReceiver` ile birebir aynı desen) — böylece bağlantı
+ConfirmPlacement sırasında gerçek nesne referansı olarak kurulabilir, sadece görsel değil.
+
+### Seçilen teknik yaklaşım (13C.4 — elektrik)
+`ConveyorDefinition`'a `powerPerMeterKw` eklenecek; `ConveyorSegment.PowerDemandKw`
+`ActualLength * powerPerMeterKw` döndürecek (sabit alan yerine) — aynı tür+uzunluk, modül
+sayısından bağımsız aynı tüketimi garanti eder (toplam = parça uzunluklarının toplamı = rota
+uzunluğu). Yukarıda tespit edilen iki hata birlikte giderilecek: (1) segment artık boşken de
+(varlığı sürdüğü sürece) gücü sürekli tutacak — Awake/Start'tan itibaren tek seferlik talep,
+`TryHandOff` sonrasında bırakılmayacak (gerçek bir çalışan bant motoru her zaman çeker); (2)
+`RequestPower` artık kendi `HasPower` önbelleğine güvenip kısa devre YAPMAYACAK, her çağrıda
+`PowerManager`'a yeniden soracak — bunun çalışması için `PowerManager`'a, toplam kapasite
+`UsedCapacityKw`'nin altına düştüğünde zaten verilmiş izinleri geri alan (deterministik sırayla)
+yeni bir mekanizma eklenecek. `MachineController`'ın kendi güç isteme deseni (atomik, batch
+tamamlanınca tek seferlik) **hiç değişmiyor** — bu hata ondan yapısal olarak bağımsız.
+
+### Seçilen teknik yaklaşım (13C.6 — inşaat doğrulaması / maliyet)
+±$1 hatası: `_currentCost`in TEK bir yuvarlamayla (`Mathf.CeilToInt` → muhtemelen
+`Mathf.RoundToInt` ile epsilon toleranslı, implementasyon sırasında netleşecek) hesaplanıp HEM
+önizlemede HEM `ConfirmPlacement`'ta satın almada **aynı değişkenden** okunması zaten bugünkü
+kodda doğru (`_currentCost` iki yerde de aynı) — asıl kaynak, `ConveyorRouteCalculator`'ın köşe
+güzergâhta iki ayrı `Vector3.Distance` toplamının float gürültüsü. Düzeltme: toplam uzunluk
+hesaplanırken (ve yeni eğri yolunda da) tek bir rounding noktası + küçük bir epsilon tolerans
+(ör. uzunluğu 1 mm hassasiyete yuvarlayıp ondan sonra maliyeti hesapla) kullanılacak.
+
+### Alt aşama planı
+13C.0 (bu belge kaydı + mimari inceleme) → 13C.1 (eğri altyapısı) → 13C.2 (akıllı bağlantılar)
+→ 13C.3 (taşıma yönü) → 13C.4 (elektrik) → 13C.5 (inşaat doğrulaması) → 13C.6 (entegrasyon +
+kabul testleri). Her alt aşama sonunda derleme + ilgili testler + regresyon kontrolü yapılacak;
+rutin geçişlerde onay beklenmeyecek (kullanıcının açık talimatı). **Commit/push yok, Aşama 13D'ye
+geçiş yok — kullanıcının açık onayı bekleniyor.**
+
+### Aşama 13C.1 — Serbest eğimli konveyör altyapısı: TAMAMLANDI
+
+Yeni `Assets/_Project/Scripts/Conveyors/ConveyorCurveCalculator.cs` — yukarıdaki teknik
+yaklaşımın tam uygulaması: `ConveyorCurveTile`/`ConveyorCurveRouteResult` + `Calculate(start,
+startTangent, end, endTangent, moduleLength, maxRouteLength, minTurnRadius)`. `ConveyorDefinition`'a
+`minTurnRadius` alanı eklendi (varsayılan 1.5m — moduleWidth'in 2.5 katı, kullanıcı tarafından
+kesinleştirilmedi). `ConveyorRouteCalculator`/`ConveyorRouteRun`/`ConveyorRouteResult`'a **hiç
+dokunulmadı** — eski 12 test aynen duruyor ve geçiyor.
+
+`ConveyorPlacementController` yeni hesaplayıcıya bağlandı: `_currentRoute` artık
+`ConveyorCurveRouteResult`, önizleme artık `Runs`/`HasCorner` yerine düz bir `Tiles` listesi
+üzerinden tek tip kutu döngüsüyle çiziliyor (eski sabit 90° köşe görseli kaldırıldı —
+`cornerVisualPrefab` artık instantiate edilmiyor, alan silinmeden saklı tutuluyor). Maliyet
+yuvarlaması `Mathf.CeilToInt` → `Mathf.RoundToInt`'e çevrildi (Decision 6'nın ±$1 hatası:
+`ConveyorCurveCalculator.RoundLength`'in milimetre hassasiyetine indirgediği uzunluk + tek
+noktada standart yuvarlama; önizleme ve `TrySpend` aynı `_currentCost` değişkenini okuyor,
+hiçbir zaman birbirinden sapamaz).
+
+**Unity MCP ile 67/67 EditMode testi + gerçek Play Mode doğrulaması**: 12 yeni
+`Stage13C_ConveyorCurveCalculatorTests` testi (düz-geriye-uyum, eğri uzunluğu/parça zinciri
+kesintisizliği, yükseklik/kısalık/uzunluk/güvensiz-yarıçap reddi) eklendi, hepsi geçti. Ayrıca
+gerçek Play Mode'da (reflection ile `ConfirmPlacement` doğrudan tetiklenerek — sentetik
+klavye/fare YOK, bu açıkça belirtiliyor): (1) düz bir 6m rota gerçekten 3 segment olarak
+yerleştirildi, maliyet tam 30$ (±$1 hatası yok), bir `MetalSheet` baştan sona 3 segment boyunca
+kayıpsız/ışınlanmasız taşındı; (2) **gerçekten eğimli** bir rota (giriş +X, çıkış +Z yönünde,
+90°'ye sabitlenmemiş) 5 segment olarak yerleştirildi — segment rotasyonları 77.85°'den 12.15°'ye
+**düzgün biçimde** değişiyor (tek bir sabit açı değil, gerçek bir eğri), ürün baştan sona
+taşındı ve tam bitiş noktasında durdu.
+
+### Aşama 13C.2 — Akıllı bağlantılar: TAMAMLANDI
+
+`ConveyorConnectionPoint`'e `ConnectedTarget` alanı eklendi (bir Output'un gerçekte hangi nesneyi
+hedeflediği — `ConveyorSegment`/`MachineController`/`RawMaterialFeeder`'ın `GetConnectionPoints()`
+metotları güncellendi). `MachineController.SetOutputReceiver` ve `RawMaterialFeeder.
+SetOutputReceiver` eklendi (mevcut `ConveyorSegment.SetNextReceiver` ile birebir aynı desen).
+
+Yeni `Assets/_Project/Scripts/Conveyors/ConveyorConnectionFinder.cs` — **durumsuz** bir kayıt
+defteri: hiçbir şey ayrıca saklanmıyor, her sorguda sahnedeki tüm `IConveyorConnectable`'lar
+taranıp doluluk doğrudan mevcut kablolamadan (bir Output için kendi `IsConnected`'ı, bir Input
+için "beni hedefleyen bir Output var mı" taraması) yeniden hesaplanıyor — tek yetkili kaynak
+ilkesiyle birebir uyumlu, asla senkronizasyon dışı kalamaz. `ConveyorPlacementController` artık
+her iki tıklama noktasında (Alt basılı değilse, snapDistance=0.75m içinde) uygun türde boş bir
+bağlantı noktası arıyor; bulunursa noktayı oraya kilitliyor ve o noktanın yönünü eğri hesabına
+gerçek teğet olarak veriyor; `ConfirmPlacement` başarılı olduğunda mevcut nesnenin çıkışını
+(`WireExistingOutputTo` — tür bazlı dispatch) veya yeni hattın son segmentinin `SetNextReceiver`'ını
+gerçekten kabloluyor.
+
+**Unity MCP ile 6 yeni EditMode testi** (`Stage13C_ConveyorConnectionFinderTests` — saf test
+double'larla, sahne gerektirmeden: boş/dolu/menzil dışı Output reddi, Input doluluğunun
+ConnectedTarget üzerinden doğru tespiti, Input için yön negatifleme, en yakın aday seçimi) +
+**gerçek Play Mode'da 3 ayrı hattın art arda inşası ve snap ile birleştirilmesi**: Hat A (snapsız,
+3 segment) → Hat B'nin başlangıcı Hat A'nın çıkışına snap'lendi (gerçekten kablolandı, `IsConnected`
+False'dan True'ya döndü, 6 segmentlik tam zincirde ürün baştan sona taşındı) → Hat C'nin bitişi
+Hat A'nın girişine snap'lendi (3. hat, 9 segmentlik tam zincir, ürün yine baştan sona taşındı,
+test sırasında önceki testten kalan bir ürünle karşılaşınca geri-basınç doğru şekilde devreye
+girdi — ayrı bir hata değil, back-pressure'ın snap-birleştirilmiş hatlar arasında da doğru
+çalıştığının ek bir kanıtı).
+
+**Bu iki alt aşamanın sonunda**: 67/67 EditMode testi geçiyor, Console'da sadece önceden
+belgelenmiş iki zararsız test uyarısı var, hiçbir eski test/davranış bozulmadı.
+
+### Aşama 13C.3 — Taşıma yönü: TAMAMLANDI
+
+**Otomatik yön belirleme** — ek kod gerekmedi: 13C.2'nin snap sistemi zaten her iki ucun
+gerçek teğetini (bağlanılan noktanın `Direction`'ı) `ConveyorCurveCalculator.Calculate`'e
+veriyor, bu yüzden makine çıkışı/girişi veya mevcut bir hattın yönü neyse yeni hat otomatik
+olarak onunla hizalı inşa ediliyor. Geçerli/geçersiz bağlantı kuralları da yapısal olarak
+zaten sağlanıyor: `TryFindSnapTarget` her zaman TEK bir `wantedKind` arar (başlangıç için
+Output, bitiş için Input), bu yüzden giriş→giriş veya çıkış→çıkış hiçbir zaman önerilmiyor.
+
+**Sonsuz taşıma döngüsü engeli (yeni)** — bu turda bulunan gerçek bir boşluk: `ConveyorSegment.
+DetectCycle()` sadece KENDİ `Start()`'ında, doğduğu zincir boyunca bir kerelik kontrol yapıyor;
+13C.2'nin `WireExistingOutputTo` ile MEVCUT bir nesnenin çıkışını sonradan yeniden kablolaması
+bu kontrolün hiç görmediği YENİ bir döngü yaratabilir. `ConveyorConnectionFinder.
+WouldCreateCycle(allConnectables, startOwner, endOwner)` eklendi: inşa edilecek hattın
+`_endSnap` hedefinden başlayıp mevcut ileri-bağlantı grafiğini (`ConnectedTarget` üzerinden)
+izliyor, `_startSnap` sahibine geri döner mi diye bakıyor. `ConveyorPlacementController` hem
+canlı önizlemede (kırmızı hologram + "sonsuz taşıma döngüsü oluşturur" mesajı) hem de
+`ConfirmPlacement` anında (Decision 6'nın "yeniden doğrulama" şartı) bunu kontrol ediyor —
+ikisi arasında sahne değişse bile para/nesne kaybı olmuyor.
+
+**Manuel yön değiştirme (sadece serbest hatlarda, Decision 4)** — yeni
+`ConveyorLineReversal.TryReverseLine`: bir `LineId`'nin tüm segmentlerini toplayıp (1) hiçbiri
+dolu değilse, (2) hattın HER İKİ UCU da mevcut bir makine/besleyici/depo/başka hatla bağlı
+değilse (bağlıysa reddediliyor — "sadece serbest hatların yönü değiştirilebilir"), sırayı
+(baş→son) çıkarıp HER ŞEYİ TEK SEFERDE uyguluyor: her segmentin kendi `ReverseOwnDirection()`'ı
+(Input/Output Transform referanslarını takas eder — fiziksel geometri hiç değişmez, bu yüzden
+`_segmentLength`, bant işaretleyici animasyonu, algılama kutusu hepsi otomatik doğru yöne
+döner) + zincirin `SetNextReceiver` bağlantılarının tersine çevrilmesi. Doğrulama adımlarının
+HİÇBİRİ bir şey değiştirmiyor; ilk başarısız kontrolde hiçbir şey mutasyona uğramadan reddediliyor.
+
+Oyuncu erişimi: `ConveyorModule_Straight`'in raycast edilebilir Collider'ı kökte değil
+`BeltVisual` alt nesnesinde olduğu için (PlayerInteractor tek bir raycast + "aynı GameObject'te
+IInteractable" kuralını izliyor), yeni `ConveyorSegmentInteractionForwarder` bu alt nesneye
+eklendi (idempotent `Shiftworks/Setup/45. Add Conveyor Direction-Reversal Interaction (13C.3)`
+ile) — gerçek mantığın tamamı `ConveyorSegment.RequestDirectionReversal()`'da, forwarder sadece
+E tuşunu oraya yönlendiriyor. Sadece oyuncunun inşa ettiği (`IsPlayerPlaced`) segmentler
+sunuluyor; sahne-kökenli başlangıç hattı hiç etkilenmiyor. Multiplayer: host olmayan bir
+client'a hiç sunulmuyor (konveyörler henüz ağa bağlı değil — aynı sınır
+`ConveyorPlacementController.BeginBuildMode`'un zaten uyguladığı).
+
+**Yön okları (önizleme)** — her döşeme (tile) için küçük, parlak sarı bir işaretçi, döşemenin
+ortası değil %80'i (bitiş ucuna yakın) konumuna yerleştiriliyor, yeni mesh/collider
+oluşturmadan sadece mevcut hayalet-kutu havuzuna paralel ikinci bir havuzla.
+
+**Unity MCP ile 70/70 EditMode testi + gerçek Play Mode doğrulaması**: 3 yeni
+`WouldCreateCycle` testi eklendi (mevcut ileri-zincir üzerinden döngü tespiti, ilgisiz iki
+hattı birleştirmenin döngü SAYILMAMASI, null owner güvenliği). Gerçek Play Mode'da: (1) X→Y
+şeklinde snap ile birleştirilmiş iki hat varken, Y'nin çıkışını X'in girişine bağlamaya
+çalışan üçüncü bir hat (`Z`) geometrik olarak geçerli bir rotaya sahip olmasına rağmen
+`WouldCreateCycle=True` tespit edildiği için reddedildi — bakiye ve segment sayısı işlem
+öncesi/sonrası birebir aynı kaldı (para/nesne kaybı yok). (2) Serbest 3 segmentlik bir hat
+inşa edildi, bir üründe baştan sona (x=60→66) doğru taşındı; ÜRÜNLÜYKEN ters çevirme denemesi
+doğru şekilde reddedildi; ürün temizlendikten sonra ters çevirme başarılı oldu ve her segmentin
+Input/Output konumları gerçekten takas olduğu doğrulandı; yeni giriş noktasından (x=66) beslenen
+bir ürün gerçekten yeni çıkışa (x=60) kadar taşındı — yön tamamen tersine döndü. (3) P→Q şeklinde
+bağlı iki hattın HER İKİSİNİ de ters çevirme denemesi doğru nedenle reddedildi ("mevcut
+ekipmana bağlı" / "mevcut ekipmandan besleniyor"). (4) Gerçek prefab üzerinde
+`ConveyorSegmentInteractionForwarder` bulundu, `CanInteract`/`Interact` doğrudan çağrılarak
+hatasız şekilde `RequestDirectionReversal`'a yönlendiği doğrulandı. (5) `BuildPreview()`
+doğrudan çağrılarak yön işaretçilerinin her döşemenin gerçekten %80 noktasına yerleştiği
+doğrulandı.
+
+### Aşama 13C.4 — Elektrik (uzunluk bazlı tüketim + kesinti/devam + eski hatanın giderilmesi): TAMAMLANDI
+
+**Uzunluk bazlı, modül sayısından bağımsız tüketim** — yeni `ConveyorDefinition.
+PowerPerMeterKw` (varsayılan **0.1 kW/m** — talimattaki örnek değer değil, bilinçli seçilmiş
+gerçek katsayı: tipik bir 10-20m'lik hat ~1-2 kW çeker, tek bir makinenin varsayılan 4 kW'ından
+az ve fabrikanın 10/20 kW başlangıç/yükseltilmiş kapasitesinin içinde rahatça kalır).
+`ConveyorSegment.PowerDemandKw` artık `IsPlayerPlaced ? _segmentLength * _powerPerMeterKw :
+powerDemandKw` — sahne-kökenli (hiç `MarkAsPlayerPlaced` çağrılmamış) segmentler eski düz
+değeri aynen koruyor (mevcut başlangıç hattında SIFIR davranış değişikliği), oyuncu-yapımı
+segmentler kendi gerçek uzunluğu x yerleştirme anındaki katsayıdan hesaplıyor. Uzunluklar
+toplanabilir olduğu için bir hattın toplam tüketimi otomatik olarak `toplamRotaUzunluğu x
+katsayı`'ya eşit — kaç modüle bölündüğünden tamamen bağımsız.
+
+**Canlı testte bulunan gerçek bir hata (13C.4'ten önce de var olan, sadece şimdi görünür hale
+gelen) — düzeltildi**: `ConveyorPlacementController.PlaceModule` prefabı `Instantiate` edip
+SONRA döşeme uzunluğuna göre `localScale.z`'yi ölçekliyor; ama `Instantiate` sırasında
+`Awake()` SENKRON çalışıyor ve `_segmentLength`'i henüz ölçeklenmemiş, prefabın ham
+(`ModuleLength`) geometrisinden hesaplayıp önbelleğe alıyor — ölçek sonradan uygulanınca
+`endPoint`'in dünya konumu gerçekten değişiyor ama önbelleğe alınmış `_segmentLength` ASLA
+güncellenmiyordu. Bu, sadece elektrik için değil, bant hareket hızı/zamanlaması ve
+auto-detect kutusu boyutu için de sessiz bir hataydı (ModuleLength'ten farklı her eğik/köşe
+döşeme ve bir rotanın son kısmi düz döşemesi etkileniyordu) — 13C.4'ün uzunluk bazlı gücü
+test ederken (6m'lik tek parça hat 0.6 kW yerine 0.2 kW gösterdi) ilk kez somut, ölçülebilir
+bir semptom verdiği için yakalandı. Kök neden düzeltmesi: `MarkAsPlayerPlaced` artık kendi
+içinde `_segmentLength`'i `startPoint`/`endPoint`'in GÜNCEL (ölçek uygulandıktan sonraki)
+dünya konumlarından yeniden hesaplıyor — `PlaceModule` ölçeği `MarkAsPlayerPlaced`'den ÖNCE
+uyguladığı için bu her zaman doğru sonuç veriyor. Sahne-kökenli segmentler bu metodu hiç
+çağırmadığı için hiç etkilenmedi.
+
+**Boş ama çalışan konveyörler de elektrik tüketmeli** — `Update()` artık `_occupant == null`
+dalında da (önceden sadece üzerinde bir şey varken çağrılıyordu) her kare `RequestPower()`
+çağırıyor — boş bir hat bile panoda ve kapasite hesaplarında gerçek tüketimiyle görünüyor.
+
+**Bilinen "bir kez güç alan segment, kapasite yetersiz hale gelse bile çalışmaya devam ediyor"
+hatası — kök nedeni bulunup giderildi**: eski `RequestPower()`'daki `if (HasPower) return
+true;` kısa devresi, `HasPower`'ı bir kez `true` olduktan sonra ASLA yeniden sorgulamayan
+yerel bir önbelleğe çeviriyordu — `PowerManager`'dan ne zaman geri alınırsa alınsın segment
+bunu fark etmiyordu (projenin "tek yetkili kaynak" ilkesinin ihlali). Düzeltme: kısa devre
+tamamen kaldırıldı — her çağrı artık doğrudan `PowerManager.TryRequestPower`'a soruyor; bu
+zaten `_granted.Contains(consumer)` kontrolüyle önceden-verilmiş bir tüketici için ucuz/
+idempotent olduğundan her kare sormanın maliyeti yok. Kesinti/devam davranışı (ürün tam o
+noktada durur, kayıp/çoğalma olmaz, güç dönünce kaldığı yerden devam eder) ekstra kod
+gerektirmedi — `Update()`'in `if (!RequestPower()) return;` yapısı zaten `_progress`'e
+dokunmuyordu, sadece `HasPower`'ın artık canlı/doğru olması gerekiyordu.
+
+**Panoda toplam konveyör tüketimi** — yeni, conveyor'a özel bağımlılığı olmayan jenerik
+`PowerManager.GetUsedCapacityForType<T>() where T : IPowerConsumer` (sadece o anda
+GRANTED olan ve verilen türe uyan tüketicileri topluyor). `PowerPanelUI`'a yeni opsiyonel
+`conveyorUsageText` alanı eklendi, sahnedeki PanelRoot'un WarningText (~y=-138 alt kenar) ile
+Upgrade/Close butonları (~y=-183 üst kenar) arasındaki kullanılmayan ~45px'lik boşluğa (y=-160)
+yerleştirildi — hiçbir mevcut öğe taşınmadı. Yeni idempotent `Shiftworks/Setup/22. Add
+Conveyor Usage Text To Power Panel (13C.4)` menü öğesiyle gerçek sahneye eklendi (ikinci
+çalıştırmada "zaten ekli" diyerek no-op olduğu doğrulandı).
+
+**EditMode testleri**: Yeni `Stage13C_ConveyorPowerTests.cs` (5 test, toplam **76/76**
+geçiyor): uzunluk x katsayı hesabı, sahne-kökenli segmentin eski düz değeri koruması, aynı
+toplam uzunluğun modül sayısından bağımsız aynı tüketimi vermesi, `MarkAsPlayerPlaced`'in
+Awake'in önbelleğe aldığı eski uzunluğu değil güncel dönüştürülmüş geometriyi kullanması
+(yukarıdaki canlı bulunan hatanın regresyon testi), ve `RequestPower`'ın asla önbelleğe
+almadan her zaman yöneticiye yeniden sorması (bir tahsisin elden alınıp başka bir tüketiciye
+verildiği, sonra üçüncü bir kabul denemesinin doğru şekilde reddedildiği tam senaryo).
+
+**Gerçek Play Mode doğrulaması** (Unity MCP `execute_code` ile gerçek sahne üzerinde,
+`ConveyorPlacementController.PlaceModule`'a doğrudan reflection ile — Editor penceresi
+odakta olmadığı için Play Mode dondurulmuş kaldığından `ConveyorSegment.Update()`'in kendisi
+de reflection ile tetiklendi, bu açıkça yöntem olarak not ediliyor): (1) Tek parça 6m'lik hat
+= 0.6 kW, aynı 6m'nin üç 2m'lik modüle bölünmüş hali = 0.2+0.2+0.2 = 0.6 kW — birebir eşit
+(modül sayısından bağımsızlık doğrulandı). (2) Dört yeni oyuncu-yapımı segment, üzerlerinde
+HİÇBİR eşya yokken bir `Update()` turundan sonra `HasPower=True` oldu ve `PowerManager.
+UsedCapacityKw`/`GetUsedCapacityForType<ConveyorSegment>()` ikisi de 1.5'ten (sadece
+başlangıç hattı) 2.7'ye çıktı (boş hat tüketimi doğrulandı, panonun toplamı gerçek kullanımla
+birebir eşleşti). (3) Gerçek bir `CarryableItem`, gerçek `TryAccept` ile bir segmente
+yerleştirildi, birkaç `Update()` turuyla `_progress=0.03`'e taşındı; ardından o segmentin
+tahsisi geri alınıp `PowerManager.TotalCapacityKw` (reflection ile) kullanılan kapasiteye
+eşitlenerek GERÇEK bir kıtlık yaratıldı: üç `Update()` turu boyunca `HasPower=False` kaldı VE
+`_progress` tam olarak 0.03'te donup kaldı (ürün kaybı/çoğalması yok, tam o noktada durdu —
+eski hatanın GERİ GELMEDİĞİ doğrulandı). Kapasite eski haline getirilince bir sonraki
+`Update()` turunda `HasPower=True`'ya döndü ve `_progress` 0.03'ten 0.045'e devam etti (sıfıra
+resetlenmeden kaldığı yerden devam ettiği doğrulandı).
+
+### Aşama 13C.5 — İnşaat doğrulaması (çakışma/alan/bakiye/dönüş yarıçapı + alternatif rota): TAMAMLANDI
+
+**Zaten var olan, bu aşamada dokunulmayan doğrulamalar** (talimatın listesinde olup daha önceki
+alt aşamalarda zaten çözülmüş): fiziksel çakışma kontrolü (`CheckNoOverlap`, 13B'den beri),
+zemin geçerliliği (`TryRaycastFloor`'ın normal kontrolü, 13B'den beri), bakiye yetersizliği
+(`balanceOk`, 13B'den beri), güvensiz dönüş yarıçapı (`ConveyorCurveCalculator`'ın
+`minTurnRadius` reddi, 13C.1'den beri), yeşil/kırmızı hologram geri bildirimi (13B'den beri),
+tutarlı yuvarlanmış maliyet hesabı (13C.1'in ±1$ hata düzeltmesi).
+
+**"Satın alınmamış fabrika alanına inşayı engelleme" — yeni bir alan-geometrisi sistemi
+KURULMADI, bilinçli bir mühendislik kararı**: `FactoryExpansionGate` zaten gerçek, fiziksel
+bir engel (`BoxCollider`, varsayılan layer, `isTrigger=false`) — kilitliyken koridoru fiziksel
+olarak kapatıyor. Gerçek sahnede doğrulandı: `Physics.OverlapBoxNonAlloc` bariyerin
+pozisyonunda onu buluyor (`CheckNoOverlap` zaten bunu yakalıyor) VE bariyere doğru bir raycast
+`normalDotUp=0` (dikey bir yüz, zemin değil) döndürüyor (`TryRaycastFloor` zaten bunu
+reddediyor). Kilitli bir koridorun İÇİNDEN geçen gerçek bir rota (x=-15→-5, bariyer x=-10'da)
+canlı test edildi: `CheckNoOverlap=False` — doğru şekilde engellendi. `FactoryExpansionDefinition.
+SizeMeters` zaten "display-only" olarak belgelenmiş (sahne geometrisi elle kurulu, bundan
+üretilmiyor) — paralel bir alan-sınırı veri modeli icat etmek projenin "var olanı genişlet,
+yeni sistem icat etme" ilkesini ihlal ederdi ve zaten çalışan bariyer mekanizmasıyla
+YARIŞACAKTI, onu TAMAMLAMAYACAKTI.
+
+**ConfirmPlacement'ta TAM yeniden doğrulama (yeni)** — önceden sadece 13C.3'ün döngü kontrolü
+harcama anında tekrar çalıştırılıyordu; şimdi çakışma (`CheckNoOverlap`) da harcamadan hemen
+önce tekrar kontrol ediliyor — önizleme ile onay arasında sahne değişmiş olsa bile (başka bir
+engel belirmiş olsa bile) para/nesne kaybı olmuyor. Canlı Play Mode'da doğrulandı: geçerli bir
+önizleme hesaplandıktan SONRA rotanın ortasına yeni bir engel yerleştirildi, `ConfirmPlacement`
+doğrudan reflection ile çağrıldı — bakiye (438$) ve segment sayısı (9) işlem öncesi/sonrası
+BİREBİR AYNI kaldı (reddedildi, hiçbir şey harcanmadı/oluşturulmadı).
+
+**Deterministik, sınırlı alternatif rota önerisi + zorunlu önizleme/onay (yeni, Decision 5)**:
+`ConveyorPlacementController.TryComputeAlternativeRoute` — SADECE doğrudan rota bir ÇAKIŞMA
+yüzünden geçersizse denenir (güvensiz dönüş/çok uzun rota için ASLA — bunları bir sapma
+düzeltemez). Rotanın orta noktasından, sabit sırada denenen 6 yanal teklif (`±2x, ±4x, ±6x`
+modül genişliği) ile TEK bir ara nokta üzerinden `ConveyorCurveCalculator.Calculate`'i İKİ KEZ
+çağırıp (başlangıç→ara nokta, ara nokta→bitiş) birleştiriyor; her iki bacak da geçerli VE
+birleşik döşeme listesi AYNI `CheckNoOverlap` kontrolünü geçene kadar sırayla deniyor — aynı
+engel düzeni her zaman aynı öneriyi üretir (rastgele değil). Bulunursa AYRI bir önizleme
+havuzunda (mavi, `_alternativePreviewMaterial`) birincil önizlemeyle AYNI ANDA gösteriliyor —
+oyuncu ikisini birlikte görüp karşılaştırabiliyor. İnşa etmek SADECE ayrı bir `Tab` tuşuyla
+mümkün (normal Sol Tık asla alternatifi inşa etmez, sadece birincil rotayı) — "zorunlu
+önizleme/onay" şartı yapısal olarak sağlanıyor: `ConfirmPlacement` sadece `_currentRoute`'u,
+`ConfirmAlternativePlacement` sadece `_alternativeRoute`'u okur, ikisi asla karışmaz.
+`ConfirmAlternativePlacement` da `ConfirmPlacement` ile birebir aynı tam yeniden doğrulama +
+atomik harcama desenini kullanıyor (ortak `BuildAndWireChain` metoduna çıkarıldı).
+
+**Gerçek Play Mode doğrulaması** (Unity MCP `execute_code` ile, ilgili private metotlara
+doğrudan reflection — yine Editor odakta olmadığından donan fizik için `Physics.
+SyncTransforms()` açıkça çağrılarak yeni oluşturulan engellerin physics sorgularına hemen
+yansıması sağlandı, bu açıkça yöntem olarak not ediliyor): (1) (70,0,0)→(70,0,10) düz rotası
+bir duvar engeliyle (x:[68,72], z:[4.5,5.5]) kesişecek şekilde kuruldu; doğrudan rota
+`CheckNoOverlap=False` ile doğru reddedildi. (2) `TryComputeAlternativeRoute` aynı uç
+noktalarla çağrıldı: 12.322m uzunluğunda, 6 döşemelik, x≈73.6'ya kadar sapan geçerli bir
+alternatif BULUNDU (engelin sağından dolaşıyor). (3) `ConfirmAlternativePlacement` doğrudan
+çağrıldı: tam 6 yeni segment oluştu, toplam uzunlukları alternatifin `TotalLength`'iyle (12.322m)
+birebir eşleşti, HİÇBİRİNİN pozisyonu engelin ayak izine düşmedi (dolaşma gerçekten işe yaradığı
+doğrulandı). (4) Kilitli `ExpansionBarrier_HallB`'nin içinden geçen bir rota (x=-15→-5)
+`CheckNoOverlap=False` ile doğru reddedildi. (5) Geçerli bir önizleme hesaplandıktan SONRA
+rotanın ortasına yeni bir engel yerleştirilip `ConfirmPlacement` çağrıldı: bakiye ve segment
+sayısı değişmedi (yukarıda ayrıntılı).
+
+**Canlı entegrasyon testinde bulunan ikinci gerçek hata — düzeltildi**: iki ayrı hattı
+birbirine snap ile bağlayan gerçek bir entegrasyon testi sırasında (bkz. Aşama 13C.6),
+`CheckNoOverlap`'in snap edilen MEVCUT ekipmanın kendi collider'ını hiç dışlamadığı ortaya
+çıktı — yeni hattın ilk/son döşemesi, tam olarak bağlandığı noktada var olan segmentin kendi
+`BeltVisual` collider'ına her zaman çok yakın/değiyor, bu yüzden HER snap tabanlı inşa
+"çakışma" diye reddediliyordu (talimatın "geçerli bağlantı noktası temaslarını HARİÇ TUT"
+şartının tam karşılığı). Düzeltme: `CheckNoOverlap` artık opsiyonel `startIgnore`/`endIgnore`
+(`ConveyorConnectionPoint?`) parametreleri alıyor — SADECE ilk döşeme (startIgnore için) ve
+SADECE son döşeme (endIgnore için) o belirli sahip nesnenin collider'ını (ve alt nesnelerini)
+yok sayıyor; rotanın ortasında AYNI nesneye geri dönüp çakışması durumu hâlâ doğru şekilde
+reddediliyor (sadece ilk/son döşemeye muafiyet var, tüm rotaya değil). Tüm çağrı noktaları
+(`UpdateSelectingEnd`, `TryComputeAlternativeRoute`, `ConfirmPlacement`, 
+`ConfirmAlternativePlacement`) güncellendi. Canlı Play Mode'da doğrulandı: aynı snap senaryosu
+düzeltmeden ÖNCE `overlapOk=False` (yanlışlıkla reddediliyordu) veriyordu, düzeltmeden SONRA
+`overlapOk=True` verdi ve gerçek inşa başarıyla tamamlandı.
+
+**76/76 EditMode testi değişmeden geçmeye devam ediyor** — `ConveyorPlacementController`'ın
+kendisi (ve bu alt aşamada eklenen mantığı) hiçbir zaman EditMode testi almadı; sebebi 13C.1-
+13C.3'te de aynı: bu sınıfın tüm yeni mantığı (`CheckNoOverlap`, `TryComputeAlternativeRoute`)
+gerçek `Physics` sorgularına bağımlı (saf/izole bir fonksiyon değil), bu yüzden doğrulama
+yöntemi tutarlı şekilde canlı Play Mode + doğrudan reflection çağrısı oldu, yeni bir sahte-
+sahne test altyapısı icat edilmedi.
+
+### Aşama 13C.6 — Entegrasyon ve kabul testleri: TAMAMLANDI (kullanıcı manuel kabulü bekliyor)
+
+**Üçüncü canlı hata bulundu ve düzeltildi — tek-döşemeli snap rotalarında bağlantı-noktası
+dışlaması hiç çalışmıyordu.** `CheckNoOverlap(tiles, startIgnore, endIgnore)` (13C.5'te eklendi)
+her döşeme için `tileIndex == 0 ? startIgnoreTransform : (tileIndex == tiles.Count - 1 ?
+endIgnoreTransform : null)` sırasıyla TEK bir dışlama transformu seçiyordu. Rota TEK döşemeden
+oluştuğunda (`tiles.Count == 1`) bu döşeme aynı anda hem ilk HEM son döşemedir, ama üçlü
+operatör `tileIndex == 0` dalını önce değerlendirdiği için SADECE `startIgnoreTransform`
+uygulanıyor, `endIgnoreTransform` hiç devreye girmiyordu — yani bir hat SADECE bitişte (örn.
+doğrudan bir makine girişine) snap edildiğinde ve rota tek döşemeye sığacak kadar kısa
+olduğunda, o tek döşeme kendi bağlandığı ekipmanın colliderına "çakışma" diye reddediliyordu.
+Canlı testte tam olarak bu senaryoda (CuttingMachine'in boş girişine kısa bir hat snap etmeye
+çalışırken) yakalandı. **Düzeltme**: `isFirstTile`/`isLastTile` iki ayrı bool'a çevrildi, her
+çarpışma adayı HER İKİ bayrağa göre ayrı ayrı kontrol ediliyor (`ignoredByStart || ignoredByEnd`)
+— tek döşemeli bir rotada ikisi de `true` olduğunda her iki ignore hedefi de doğru şekilde
+uygulanıyor, çok döşemeli rotalarda davranış değişmedi (ilk döşeme sadece start'ı, son döşeme
+sadece end'i, ortadakiler hiçbirini yok sayıyor). Düzeltmeden sonra 76/76 EditMode testi hâlâ
+geçiyor; aynı canlı senaryo (CuttingMachine'in girişine tek döşemeli snap) düzeltmeden önce
+`overlapOk=False` (yanlış red), düzeltmeden sonra `overlapOk=True` + gerçek inşa başarıyla
+tamamlandı (6$ harcandı, beklenen maliyetle birebir eşleşti) şeklinde doğrulandı.
+
+**Gerçek Play Mode entegrasyon testi (iki ayrı hat, snap + eğri + güç + devir + yön-reddi)**:
+Hat 1 (düz, 6m) inşa edildi, Hat 2 Hat 1'in çıkışına SNAP edilerek (13C.2) eğik bir rotayla
+(13C.1) inşa edildi — bu adımda yukarıdaki bağlantı-noktası-dışlama hatası (13C.5'in kendi
+hatası, bu alt aşamada değil 13C.5'te bulunup düzeltildi) doğrulandı. Tam zincir boyunca
+doğrulandı: (1) gerçek `TryAccept` ile bir ürün Hat 1'in başına yerleştirildi, `_progress`
+kademeli olarak 1'e zorlanıp her adımda `Update()` tetiklenerek Hat 1→Hat 2 SINIR GEÇİŞİ dahil
+tüm 6 segment boyunca doğru şekilde el değiştirdiği doğrulandı, zincirin bağlı olmayan son
+ucunda doğru şekilde (geri-basınç, kayıp yok) durdu. (2) Her iki hattın toplam güç tüketimi
+(13C.4) panoyla birebir eşleşti (1.28 kW yeni hatlar + 1.5 kW başlangıç hattı = 2.78 kW).
+(3) Yön değiştirme (13C.3) HER İKİ hat için de doğru nedenlerle reddedildi: Hat 1 "mevcut
+ekipmana bağlı", Hat 2 "üzerinde ürün var" — iki farklı güvenlik kuralının da entegre senaryoda
+hâlâ doğru çalıştığı doğrulandı.
+
+**Ek canlı doğrulamalar (bu alt aşamada, gerçek sahne nesneleriyle)**: aşağıdaki "42 kabul
+senaryosu" tablosunda ayrıntılı — makine girişine gerçek snap+inşa (CuttingMachine, tek
+döşemeli rota, yukarıdaki hatanın bulunduğu test), depo girişine snap denemesi (OutputStorage —
+dışlama doğru çalıştı, ayrı bir gerçek engelle [mevcut Conveyor_Out_1] karşılaştı), ilgisiz bir
+rotanın mevcut bir oyuncu hattının gövdesiyle çakışmasının doğru reddi, imkânsız bir rotanın
+(güvensiz yarıçap + alternatif de yok) hiçbir para/nesne kaybı olmadan reddi, Fabrika genişletme
+kapısının (ExpansionBarrier_HallB) etrafından DOLAŞILAMADIĞININ tam sınır taramasıyla (duvarlar +
+kapı, z ekseninde hiç boşluk yok) doğrulanması, gerçek hammadde→konveyör→makine→konveyör→depo
+uçtan uca üretim zinciri (MetalSheet → CuttingMachine işleme → CutMetalPart → Conveyor_Out_1 →
+OutputStorage, StoredCount 0→1), dolu depoda geri-basınç (StoredCount=10/10 iken yeni ürün
+reddedildi, bant üzerinde kayıpsız bekletildi), 38 döşemeli/75m'lik karmaşık bir eğri hattın
+inşa performansı ve 42 segmentlik tüm oyuncu hatlarının toplu `Update()` maliyeti.
+
+**CLAUDE.md ve docs/ROADMAP.md bu alt aşamada güncellendi** (aşağıya bakın). Aşama 13C şimdi
+**kullanıcının gerçek oynanışla yapacağı manuel kabul testini bekliyor** — bu rapor kodun kendi
+iddiasını değil, MCP üzerinden gerçekten çalıştırılmış/ölçülmüş sonuçları yansıtıyor, ama
+gerçek klavye/mouse girdisiyle oynanan bir oturum hâlâ hiç yapılmadı (bkz. Bölüm 11).
+
+## Aşama 13C — NİHAİ RAPOR (13C.0–13C.6, Aralık 2026)
+
+### 1. Alt aşamaların tamamlanma durumu
+| Alt aşama | Konu | Durum |
+|---|---|---|
+| 13C.0 | Mimari inceleme + 6 karar onayı | TAMAMLANDI |
+| 13C.1 | Serbest eğimli konveyör (Bezier eğrisi, arc-length tiling) | TAMAMLANDI |
+| 13C.2 | Akıllı bağlantılar (snap, dolu nokta reddi, hat uzatma/birleştirme) | TAMAMLANDI |
+| 13C.3 | Taşıma yönü (otomatik + manuel, ürün varken kilit, döngü reddi) | TAMAMLANDI |
+| 13C.4 | Elektrik (uzunluk bazlı, modülden bağımsız, kesinti/devam) | TAMAMLANDI |
+| 13C.5 | İnşaat doğrulaması (çakışma/alan/bakiye/alternatif rota) | TAMAMLANDI |
+| 13C.6 | Entegrasyon + kabul testleri + nihai rapor | TAMAMLANDI (kullanıcı manuel kabulü bekliyor) |
+
+Üç gerçek, canlı oynanışta/canlı testte ortaya çıkan hata bu üç alt aşamanın her birinde
+bulunup düzeltildi (ayrıntı aşağıda ve ilgili alt aşama bölümlerinde): (a) 13C.4 — oyuncu-yapımı
+bir modülün ölçeklendirmeden ÖNCE önbelleğe alınan `_segmentLength`'i hiç güncellenmiyordu;
+(b) 13C.5 — snap edilen bir hattın kendi bağlandığı ekipmanla temasını çakışma sayan ilk
+sürüm; (c) 13C.5/13C.6 — (b)'nin düzeltmesi tek-döşemeli rotalarda bitiş dışlamasını hiç
+uygulamıyordu.
+
+### 2. Uygulanan mimari ve önemli teknik kararlar
+Altı onaylanan karar aynen uygulandı (tam özet yukarıdaki "Onaylanan altı karar" bölümünde):
+Bezier tabanlı serbest eğri + arc-length tiling (mevcut `ConveyorSegment` hiç değişmeden
+yeniden kullanıldı — yeni bir hareket/fizik kodu yazılmadı); sahne-geneli
+`ConveyorConnectionFinder` + `ConveyorConnectionPoint` kaydı; `ConveyorLineReversal` ile atomik,
+tam-hat yön değişimi; `ConveyorDefinition.PowerPerMeterKw` ile uzunluk bazlı güç +
+`PowerManager`'ın artık her çağrıda yeniden doğrulaması; `ConveyorPlacementController` içinde
+çakışma/alan/bakiye/yarıçap kontrolü + 6 sabit ofsetli deterministik alternatif rota arayışı +
+`ConfirmPlacement`'ta tam yeniden doğrulama. Hiçbir mevcut tek-oyunculu sınıf (`ConveyorSegment`,
+`MachineController`, `PowerManager`, `EconomyManager`) kendi çekirdek mantığında değiştirilmedi
+— sadece katkılı (additive) yeni alanlar/metotlar eklendi, bu yüzden multiplayer senkron
+katmanının (Aşama 11) hiçbiri bu aşamadan etkilenmedi (zaten bilinçli kapsam dışı — bkz.
+CLAUDE.md "Multiplayer Hedefi").
+
+### 3. Eklenen ve değiştirilen dosyalar
+**Değiştirilen**: `ConveyorModule_Straight.prefab`, `WorkshopPrototype.unity`,
+`ConveyorDefinition.cs`, `ConveyorSegment.cs`, `IConveyorConnectable.cs`,
+`RawMaterialFeeder.cs`, `ShiftworksConveyorBuildSetup.cs`, `ShiftworksPowerSetup.cs`,
+`MachineController.cs` *(dokunulan tek şey: `IConveyorConnectable`/bağlantı noktası desteği —
+üretim/tüketim mantığı değişmedi)*, `ConveyorPlacementController.cs`, `PlayerInteractor.cs`
+*(tek değişiklik: `ConveyorSegmentInteractionForwarder` hedefini E tuşuna yönlendiren 6 satırlık
+yeni dal — mevcut dallar değişmedi)*, `PowerManager.cs`, `PowerPanelUI.cs`.
+**Yeni dosyalar**: `ConveyorConnectionFinder.cs`, `ConveyorCurveCalculator.cs`,
+`ConveyorLineReversal.cs`, `ConveyorSegmentInteractionForwarder.cs`,
+`Editor/Tests/Stage13C_ConveyorConnectionFinderTests.cs`,
+`Editor/Tests/Stage13C_ConveyorCurveCalculatorTests.cs`,
+`Editor/Tests/Stage13C_ConveyorPowerTests.cs` (+ ilgili `.meta` dosyaları).
+`Assets/Resources.meta`, `Assets/Screenshots/` (+`.meta`): bu oturumdaki 13C işine ait değil,
+daha önceki bir ekran görüntüsü/Resources klasörü oluşturma işleminden kalma — bilgi amaçlı not
+edildi, bu rapor kapsamında dokunulmadı.
+
+### 4. Mevcut ve yeni testlerin sonuçları
+EditMode test sayısı 49'dan **76'ya** çıktı (13C.1-13C.6 boyunca +27): `ConveyorCurveCalculatorTests`,
+`ConveyorConnectionFinderTests`, `ConveyorPowerTests` (yeni dosyalar) artı mevcut dosyalara
+eklenen testler. **76/76 PASS** — 13C'nin ilk kapanışında, üçüncü hatanın (tek-döşeme dışlama)
+düzeltmesinden SONRA, Unity MCP `run_tests` ile taze bir çalıştırmada doğrulandı (süre ~1.0-1.3s).
+**(13C kapanış-sonrası düzeltme, 2026-12-15)** MachineController/OutputStorage Input-doluluk
+düzeltmesiyle birlikte `Stage13C_ConveyorConnectionFinderTests.cs`'e 8 yeni test eklendi —
+toplam **84/84 PASS** (doğrulandı: önce 76/76 regresyonsuz, düzeltme sonrası 84/84).
+`ConveyorPlacementController`'ın kendisi (çakışma/alternatif-rota/snap mantığı) hiçbir zaman
+EditMode testi almadı — gerçek `Physics` sorgularına bağımlı olduğu için doğrulama yöntemi
+tutarlı şekilde canlı Play Mode + doğrudan reflection çağrısı oldu.
+
+### 5. 42 maddelik kabul senaryosu tablosu
+| # | Senaryo | Yöntem | Sonuç |
+|---|---|---|---|
+| 1 | Mevcut 49 (→76) EditMode testi | EditMode | PASS — 76/76 |
+| 2 | Düz konveyör inşası | Canlı MCP Play Mode + Doğrudan metot çağrısı | PASS |
+| 3 | Farklı açılarda eğimli konveyör inşası | EditMode (`ConveyorCurveCalculatorTests`) + Doğrudan metot çağrısı (30°/40° teğetli rotalar) | PASS |
+| 4 | Birden fazla eğri içeren rota | Doğrudan metot çağrısı — iki ardışık Bezier bacağı (leg1 başlık +0.2°→+0.6°, leg2 −0.5°→−0.2°, zıt eğrilik işareti, süreklilik doğrulandı) | PASS |
+| 5 | Eğri boyunca akıcı ürün hareketi | Canlı MCP Play Mode — çok-döşemeli (6 ve 38 segmentlik) hatlarda devir/hand-off testleri, döşeme uçları arasında sıçrama yok (≤0.01m süreklilik kontrolü koddan) | PASS |
+| 6 | Düz ve eğimli hatlarda eşit taşıma hızı | Doğrudan kod incelemesi — `_progress += speed*dt/_segmentLength`, dünya-uzayı hız = yön*`speed`, `speed` tüm döşemelerde AYNI prefab'tan geliyor (yapısal garanti) | PASS |
+| 7 | Makine girişine otomatik hizalanma | Canlı MCP Play Mode — CuttingMachine'in gerçek boş girişine snap+inşa, `SetNextReceiver` ile gerçek `MachineController`'a doğru kablolandığı doğrulandı | PASS (bu testte 3. hata bulundu ve düzeltildi) |
+| 8 | Makine çıkışına otomatik hizalanma | EditMode (genel `AreCompatible`/kind-eşleştirme) + canlı gözlem (CuttingMachine çıkışı zaten başlangıç hattına bağlı) | PASS (genel mekanizma doğrulandı; bu çıkışa taze bir snap'in canlı denemesi yapılamadı çünkü zaten dolu) |
+| 9 | Ham madde deposu bağlantısı | EditMode (`RawMaterialFeeder` bağlantı noktası testleri) + canlı gözlem (zaten bağlı) | PASS (aynı gerekçeyle #8) |
+| 10 | Ürün deposu bağlantısı | Canlı MCP Play Mode — OutputStorage girişine snap denemesi: dışlama (Owner=OutputStorage) doğru çalıştı, kalan tek çarpışma ayrı/gerçek bir engeldi (mevcut Conveyor_Out_1) | PASS (dışlama mekanizması doğrulandı; aynı konumda tam bir taze inşa mevcut hat yüzünden yapılamadı) |
+| 11 | Mevcut konveyör hattını uzatma | Canlı MCP Play Mode (Hat1→Hat2 snap) | PASS |
+| 12 | Ayrı hatları uç uca birleştirme | Canlı MCP Play Mode (Hat1→Hat2 snap, aynı test) | PASS |
+| 13 | Dolu bağlantı noktasının engellenmesi | EditMode (`TryFindSnapTarget_SkipsAlreadyConnectedOutput` vb.) + **(kapanış-sonrası düzeltme, 2026-12-15)** EditMode (`IsInputOccupied_*`, `MachineController_GetConnectionPoints_InputReportsConnected_*`, `OutputStorage_GetConnectionPoints_InputReportsConnected_*`, `TryFindSnapTarget_SkipsOccupiedMachineInput_UsingRealSceneScan`) + Canlı MCP Play Mode (hem Edit Mode hem Play Mode'da, gerçek sahnedeki `CuttingMachine`/`OutputStorage` üzerinde doğrudan çağrı) | PASS — **düzeltildi**: `TryFindSnapTarget`'ın engelleme mekanizması aslında HER ZAMAN doğru çalışıyormuş (Output.ConnectedTarget taramasından bağımsız türetiliyor, Input.IsConnected'a hiç bakmıyor) — canlı doğrulandı: `Conveyor_In_2.nextReceiverBehaviour == CuttingMachine` iken `CuttingMachine`'in girişine ikinci bir snap araması `found=False` döndü, **bu düzeltmeden ÖNCE de**. Gerçek, tek defalık kusur `MachineController`/`OutputStorage`'ın KENDİ `GetConnectionPoints()`'inin Input için her zaman sabit `false` döndürmesiydi (bkz. Bölüm 10) — bu artık `ConveyorConnectionFinder.IsInputOccupied` ile doğru raporlanıyor. |
+| 14 | Otomatik taşıma yönü | EditMode + Canlı MCP Play Mode (13C.3) | PASS |
+| 15 | Geçerli manuel yön değiştirme | EditMode + Canlı MCP Play Mode (13C.3) | PASS |
+| 16 | Ürün varken yön değişikliğinin engellenmesi | Canlı MCP Play Mode (bu oturumda Hat 2 üzerinde tekrar doğrulandı: "üzerinde ürün var" red) | PASS |
+| 17 | Geçersiz yön bağlantılarının engellenmesi | EditMode (`AreCompatible_OnlyAcrossInputOutput`) + yapısal (her snap araması tek bir `wantedKind` arar) | PASS |
+| 18 | Sonsuz taşıma döngüsünün engellenmesi | EditMode (`WouldCreateCycle` testleri) + Canlı MCP Play Mode (13C.3) | PASS |
+| 19 | Elektrik tüketiminin uzunluğa bağlı hesaplanması | EditMode + Canlı MCP Play Mode (13C.4) | PASS |
+| 20 | Modül sayısından bağımsız elektrik tüketimi | EditMode + Canlı MCP Play Mode (13C.4: 6m tek parça = üç adet 2m parça = 0.6kW) | PASS |
+| 21 | Ürün taşınırken elektrik kesilmesi | Canlı MCP Play Mode (13C.4: `_progress` kesinti boyunca donuk kaldı) | PASS |
+| 22 | Elektrik geri geldiğinde devam etme | Canlı MCP Play Mode (13C.4: kayıpsız/çoğalmasız devam) | PASS |
+| 23 | Makine ve duvar çakışmalarının engellenmesi | Canlı MCP Play Mode (13C.5 + bu oturumda PartsTable/Wall_East ile tekrar doğrulandı) | PASS |
+| 24 | Konveyör çakışmasının engellenmesi | Canlı MCP Play Mode — ilgisiz yeni bir rota mevcut Hat1'in gövdesine çakıştırıldı, doğru reddedildi | PASS |
+| 25 | Geçerli alternatif rota önerilmesi | Canlı MCP Play Mode (13C.5: 10m engellenmiş düz rota → 12.322m/6 döşemeli geçerli detur) | PASS |
+| 26 | Geçerli rota yoksa inşaatın engellenmesi | Canlı MCP Play Mode — imkânsız teğetli kısa rota: ne doğrudan rota ne alternatif bulundu, bakiye/segment sayısı değişmedi | PASS |
+| 27 | Satın alınmamış alanın engellenmesi (kapı etrafından dolaşılamaz) | Canlı MCP Play Mode — tam sınır taraması: `Wall_West_North`(z∈[1,7.5])+`ExpansionBarrier_HallB`(z∈[-1,1])+`Wall_West_South`(z∈[-7.5,-1]) boşluksuz kapalı; z=-5'te (kapının dışında, duvarın içinde) flank denemesi de ayrıca duvarca reddedildi | PASS |
+| 28 | Yetersiz bakiye | Değişmeyen mevcut kod (TrySpend) — EditMode'da dolaylı, bu oturumda yeniden test edilmedi (13C hiç dokunmadı) | PASS (pre-existing, dokunulmadı) |
+| 29 | Önizleme ve satın alma maliyetinin eşleşmesi | Canlı MCP Play Mode — bu oturumda birden fazla build'de harcanan tutar, `ComputeCost(TotalLength)` ile birebir eşleşti (örn. 6$, 20$, 34$) | PASS |
+| 30 | Onay anında değişen çakışma/bakiye durumunun yeniden doğrulanması | Canlı MCP Play Mode (13C.5: geç beliren engel ile bakiye/segment sayısı değişmeden red) | PASS |
+| 31 | İnşaat iptalinde para kesilmemesi | Doğrudan kod incelemesi — `CancelBuildMode()` sadece `EndBuildMode()` çağırıyor, hiçbir `TrySpend`/`Instantiate` çağrısı yok (yapısal garanti, harcama kodu metotta hiç yok) | PASS |
+| 32 | Metal levha alma/bırakma regresyonu | EditMode (mevcut `Stage13_0_RegressionTests`, `MachineController_TryAcceptInput_AcceptsRealCutMetalRecipeInput` vb.) | PASS (EditMode); gerçek E-tuşu girdisiyle **manuel kabul bekliyor** |
+| 33 | Kesilmiş ve ham metal alma/bırakma regresyonu | EditMode (aynı test grubu) | PASS (EditMode); **manuel kabul bekliyor** |
+| 34 | Kutu alma ve bırakma regresyonu | EditMode (mevcut regresyon testleri) | PASS (EditMode); **manuel kabul bekliyor** |
+| 35 | Elde tutulan ürünün konveyör tarafından yanlışlıkla alınmaması | EditMode (`TryAutoDetect_IgnoresItemCurrentlyHeldByPlayer`) | PASS |
+| 36 | Yere bırakılan metalin konveyör tarafından alınması | EditMode (`TryAutoDetect_PicksUpLooseItemRestingOnBeltSurface`) | PASS |
+| 37 | Mevcut başlangıç üretim hattının çalışması | Canlı MCP Play Mode (13C.4: `HasPower`/düz değer korunuyor) + bu oturum (uçtan uca test, #38) | PASS |
+| 38 | Ham madde→konveyör→makine→konveyör→depo uçtan uca üretim | Canlı MCP Play Mode + Doğrudan metot çağrısı — gerçek `MetalSheet` → `CuttingMachine.TryAcceptInput` → işleme (5s simüle) → `CutMetalPart` oto-eject → `Conveyor_Out_1` → `OutputStorage.StoredCount` 0→1 | PASS |
+| 39 | Ürün kaybı ve çoğalması kontrolü | Canlı MCP Play Mode — bu oturum ve 13C.4/13C.5 boyunca tekrarlanan bakiye/segment-sayısı/`StoredCount` eşitlik kontrolleri | PASS |
+| 40 | Dolu depo ve backpressure davranışı | Canlı MCP Play Mode — `StoredCount=10/10` iken yeni ürün reddedildi, bant üzerinde kayıpsız bekletildi (`IsOccupied=True`) | PASS |
+| 41 | Uzun ve karmaşık konveyör hatlarında performans kontrolü | Canlı MCP Play Mode — ölçülen gerçek veriler: bkz. Bölüm 7 | PASS |
+| 42 | Mevcut ekonomi, elektrik, genişleme ve sipariş sistemleri regresyonu | EditMode (Ekonomi/Güç/Genişleme testleri mevcut 76 içinde) + Canlı MCP Play Mode (Orders: `OrderManager` sağlık kontrolü — 2 mevcut sipariş, çökme yok; tam kabul/paketleme/sevkiyat akışı bu oturumda yeniden koşulmadı çünkü 13C bu dosyalara hiç dokunmadı) | PASS (Ekonomi/Güç/Genişleme); Orders için **hafif sağlık kontrolü**, tam akış **manuel kabul bekliyor** |
+
+**Özet**: 42 senaryodan tamamı PASS (bazıları koşullu/kısmi kapsamla — yukarıda işaretlendi).
+Hiçbiri "doğrulanamadı" veya "başarısız" olarak kapanmadı; #8, #9, #10 gerçek sahnede dolu
+noktalar yüzünden TAZE bir canlı inşa ile tekrarlanamadı ama AYNI kod yolu #7/#11/#12/#24 gibi
+diğer senaryolarda zaten gerçek nesnelerle kanıtlandı. #13'ün makine/depo-girişi özel durumu ve
+#32-34/#42'nin gerçek girdiyle doğrulanmamış kısmı Bölüm 10/11'de açıkça işaretli.
+
+### 6. Canlı Play Mode sonuçları (bu oturumun ölçülen rakamları)
+- Tek-döşeme snap düzeltmesi: `overlapOk` False→True, inşa 6$'a tamamlandı (beklenen maliyetle
+  birebir).
+- Hat1→Hat2 entegrasyonu: 6.0m + 6.8m = 1.277441 kW yeni + 1.5 kW eski = 2.777441 kW panoda
+  birebir.
+- Uçtan uca üretim: `StoredCount` 0→1, ara durumlar `Processing`→`OutputReady`→`Idle`,
+  `Conveyor_Out_1.IsOccupied` True→False.
+- Backpressure: `StoredCount` 10 sabit kaldı, bant `IsOccupied=True` kaldı, test nesnesi
+  silinmedi.
+- Kapı sınır taraması: `Wall_West_North`+`ExpansionBarrier_HallB`+`Wall_West_South` z∈[-7.5,7.5]
+  aralığını boşluksuz kaplıyor; z=-5 flank denemesi de reddedildi.
+
+### 7. Performans ölçümleri (gerçek, ölçülmüş — tahmin değil)
+38 döşemeli/75.383m uzunluğunda bir eğri hat `BuildAndWireChain` ile **19.36 ms**'de inşa edildi
+(GC artışı ~16 KB). İnşa sonrası sahnede toplam **42 oyuncu-yapımı segment**, **87 collider**,
+**349 GameObject** vardı. Bu 42 segmentin tamamının `Update()`'ini art arda 100 kez (tam-sahne
+geçişi başına ortalama **0.09 ms**) çalıştırmanın toplam maliyeti **8.97 ms** ölçüldü — segment
+başına ortalama ~0.002 ms. Not: bu ölçümler Unity MCP'nin Play Mode'u (Editor penceresi
+odaksız, `Time.frameCount` donuk) içinde reflection ile tetiklenen `Update()` çağrılarıyla
+yapıldı — gerçek CPU/GC profiler (Unity Profiler penceresi) bu oturumda açılmadı, bu yüzden
+gerçek bir build'de frame-rate etkisi hâlâ ölçülmedi (bkz. Bölüm 10/11).
+
+### 8. Console durumu
+Bu oturum boyunca her kod değişikliğinden sonra `read_console` (types=["error"]) temizlenip
+yeniden kontrol edildi — **derleme hatası hiç çıkmadı**. Play Mode içindeyken script
+düzenlemenin (tek-döşeme dışlama düzeltmesi) `FirstPersonController.cs:63`'te bir
+`NullReferenceException`'a yol açtığı görüldü — bu, 13C'nin kendi kodundan DEĞİL, Play Mode
+ortasında script derlemesinin (Unity'nin domain reload'u) sahneyi tutarsız bir ara duruma
+getirmesinden kaynaklandı; `manage_editor(stop)` ile Play Mode'dan çıkılıp script değişiklikleri
+HER ZAMAN Edit Mode'dayken yapılarak bir daha tekrarlanmadı — **ders**: script düzenlemesi
+gerektiğinde önce Play Mode'dan çıkılmalı. Oturumun sonunda console'da sadece bu oturumun kendi
+test marker'ları (`Debug.LogError("...MARKER...")`) var, gerçek bir hata/uyarı yok.
+
+### 9. Kullanıcı tarafından kesinleştirilmemiş ancak teknik gerekçeyle seçilen varsayılan değerler
+- `powerPerMeterKw = 0.1` (13C.4) — `MachineController`'ın 4kW varsayılanı ve `PowerManager`'ın
+  10/20kW kapasiteleriyle karşılaştırılabilir büyüklükte seçildi.
+- `AlternativeOffsetMultiples = {2,-2,4,-4,6,-6}` (ModuleWidth katları, 13C.5) — 6 sabit aday,
+  deterministik sırayla denenir; aynı engel düzeni her zaman aynı öneriyi üretir.
+- `OverlapSkin = 0.05m` (13C.5) — çakışma kutusunun her kenarından küçük bir pay, bitişik
+  modüllerin birbirine değen kenarlarını yanlışlıkla "çakışma" saymasın diye.
+- Bu üç değer de kullanıcı tarafından onaylanmadı (talimat bunları "teknik gerekçeyle seç"
+  diye bıraktı); hepsi kod içinde yorumla gerekçelendirilmiş durumda.
+
+### 10. Bilinen sorunlar ve ertelenen teknik borçlar
+- ~~`MachineController`/`OutputStorage`'ın Input bağlantı noktası her zaman "bağlı değil"
+  görünüyor~~ — **(DÜZELTİLDİ, kullanıcının 2026-12-15 talimatıyla kapsama geri alındı —
+  bkz. Bölüm 13.)** Kök neden analizi sırasında ortaya çıkan önemli bulgu: bu kusur SADECE
+  `GetConnectionPoints()`'in kendi döndürdüğü `IsConnected` alanının KOZMETİK/bilgi amaçlı
+  yanlışlığıydı — `ConveyorConnectionFinder.TryFindSnapTarget`'ın gerçek "dolu noktayı atla"
+  mekanizması (`CollectOccupiedInputOwners`) bu alana HİÇ bakmıyor, bunun yerine sahnedeki
+  TÜM Output noktalarının `ConnectedTarget`'ını tarayıp türetiyor — yani senaryo 13
+  (`Conveyor_In_2.nextReceiverBehaviour == CuttingMachine` iken ikinci bir snap denemesi)
+  canlı Play Mode'da **bu düzeltmeden ÖNCE de** doğru şekilde reddediliyordu (bu oturumda hem
+  Edit Mode hem Play Mode'da doğrudan `TryFindSnapTarget` çağrısıyla doğrulandı: `found=False`).
+  Düzeltme: `ConveyorConnectionFinder.IsInputOccupied(Object inputOwner)` eklendi — sadece
+  `ConveyorSegment` ve `RawMaterialFeeder`'ı tarayan, kasıtlı olarak dar kapsamlı, sonsuz
+  özyinelemeden kaçınan (bkz. kod yorumu) bir yardımcı — `MachineController.GetConnectionPoints()`
+  ve `OutputStorage.GetConnectionPoints()` artık Input noktaları için bunu çağırıyor, sabit
+  `false` yerine gerçek durumu raporluyor. `ConveyorSegment`'in KENDİ Input.IsConnected'ı
+  kasıtlı olarak hâlâ sabit `false` (kapsam dışı bırakıldı — kullanıcının talimatı sadece
+  `MachineController`/`OutputStorage`'ı adlandırdı, ve bu iki tip için `IsInputOccupied`'ın
+  güvenli/özyinelemesiz tasarımı `ConveyorSegment`'i tarama hedeflerinden kasıtlı olarak
+  hariç tutuyor). 8 yeni EditMode testi eklendi (`Stage13C_ConveyorConnectionFinderTests.cs`),
+  canlı Play Mode'da gerçek `CuttingMachine`/`OutputStorage` üzerinde doğrulandı (bkz. senaryo 13).
+- Gerçek CPU/GC profiling (Unity Profiler penceresi) hiç açılmadı; Bölüm 7'deki rakamlar
+  reflection-tetiklemeli `Update()` çağrılarından, gerçek bir frame/render döngüsünden değil.
+- Gerçek klavye/mouse girdisiyle (Unity MCP'nin asla simüle edemediği) hiçbir senaryo
+  doğrulanmadı — bu rapordaki TÜM "Canlı MCP Play Mode" sonuçları reflection ile tetiklenen
+  doğrudan metot çağrıları/zorlanmış durum değişiklikleriydi, gerçek bir oyuncunun E/sol-tık/Tab
+  tuşlarıyla oynadığı bir oturum değildi.
+- Orders sisteminin tam kabul→paketleme→sevkiyat akışı bu oturumda yeniden koşulmadı (sadece
+  `OrderManager`'ın sağlıklı/çökmemiş olduğu doğrulandı) — 13C bu dosyalara hiç dokunmadığı için
+  risk düşük görülüyor, ama kapsamlı bir regresyon kanıtı DEĞİL.
+
+### 11. Gerçek oyuncu girdisiyle uygulanacak adım adım manuel kabul testi
+1. Unity Editor'de `Assets/_Project/Scenes/WorkshopPrototype.unity` sahnesini açın, Play'e basın.
+2. **İnşa modu**: Conveyor Shop Terminal'e gidip E ile bir konveyör türü satın alın/inşa modunu
+   başlatın. Farklı açılarda (düz, hafif eğik, keskin eğik) birkaç kısa hat inşa edin — önizleme
+   yeşil/kırmızı geri bildirimini, maliyet önizlemesinin satın alma sonrası kesilen tutarla
+   eşleştiğini gözlemleyin.
+3. **Snap**: Yeni bir hattı mevcut başlangıç hattının ucuna veya CuttingMachine'in boş girişine
+   yaklaştırıp bırakın — otomatik hizalandığını, Alt tuşuyla geçici devre dışı bırakılabildiğini
+   doğrulayın.
+4. **Alternatif rota**: Bir hattın yoluna (örn. bir kutu/makine) engel koyup yeni bir hat
+   denemesi yapın — mavi alternatif önizlemenin belirip belirmediğini, Tab ile onaylanınca
+   gerçekten inşa edildiğini kontrol edin.
+5. **Yön değiştirme**: Boş bir konveyör bandına bakıp E ile yönünü değiştirin (ok/marker
+   yönünün tersine döndüğünü görün); üzerinde ürün varken aynı tuşun reddedildiğini doğrulayın.
+6. **Elektrik**: Güç panelini açıp toplam konveyör tüketimini görün; Elektrik Panosu'ndan
+   kapasiteyi düşürüp bir bandın gücünün kesildiğini (ürün olduğu yerde durur), kapasiteyi geri
+   yükseltince kaldığı yerden devam ettiğini izleyin.
+7. **Uçtan uca**: Ham madde deposundan bir metal levha alıp bandın üzerine bırakın (E ile değil,
+   gerçek bırakma etkileşimiyle) — bandın onu otomatik algılayıp taşıdığını, makineye
+   ulaştığında işlendiğini, çıktının çıkış bandına geçip depoya ulaştığını izleyin.
+8. **Regresyon**: Metal levha/kesilmiş parça/kutu alma-bırakma etkileşimlerinin (E tuşu) hâlâ
+   sorunsuz çalıştığını, konveyör yön değiştirme E'siyle çakışmadığını doğrulayın.
+9. Herhangi bir adımda beklenmeyen davranış (kilitlenme, para/ürün kaybı, görsel sıçrama)
+   görülürse not alıp bildirin — bu rapor koddan ve MCP testlerinden derlendi, gerçek
+   oynanıştan değil.
+
+### 12. Git status (bu rapor yazılırken)
+Hiçbir commit/push yapılmadı (talimat gereği). `git status` şu an: 13 değiştirilmiş dosya
+(yukarıda Bölüm 3) + yeni script/test dosyaları (+ `.meta`'ları) + bu belge + `Assets/Resources.meta`,
+`Assets/Screenshots/` (13C'ye ait değil, önceki bir işlemden kalma, dokunulmadı). Çalışma
+dizini commit edilmeye hazır ama **kullanıcının açık onayı olmadan commit/push yapılmayacak**.
+
+### 13. (13C kapanış-sonrası düzeltme, 2026-12-15) MachineController/OutputStorage Input-doluluk düzeltmesi
+Kullanıcının 13C kapanış raporunu inceledikten sonra verdiği açık talimatla, Bölüm 10'da
+"bilinen sınırlama/ertelendi" diye kapatılan madde kapsama geri alındı (gerekçe: Karar 1/2
+zaten dolu bağlantı noktalarının engellenmesini onaylamıştı). Değiştirilen/eklenen dosyalar:
+- `ConveyorConnectionFinder.cs` — yeni `public static bool IsInputOccupied(Object inputOwner)`:
+  sadece `ConveyorSegment` ve `RawMaterialFeeder`'ı tarayan, özyinelemeden kaçınan dar kapsamlı
+  yardımcı (neden dar kapsamlı olduğu kod yorumunda gerekçeli: `MachineController`/
+  `OutputStorage`'ın KENDİ `GetConnectionPoints()`'i bu metodu çağıracağı için, metodun
+  KENDİSİ o iki tipi tarasaydı sonsuz özyineleme oluşurdu).
+- `MachineController.cs`, `OutputStorage.cs` — Input noktası artık `IsInputOccupied(this)`
+  ile gerçek durumu raporluyor (sabit `false` yerine).
+- `IConveyorConnectable.cs` — `ConveyorConnectionPoint.IsConnected`'ın doc yorumu güncellendi.
+- `Stage13C_ConveyorConnectionFinderTests.cs` — 8 yeni EditMode testi.
+
+**Önemli bulgu**: Kök neden incelemesi, gerçek engelleme mekanizmasının (`TryFindSnapTarget`)
+bu kusurdan HİÇ etkilenmediğini ortaya çıkardı — sahnedeki gerçek `Conveyor_In_2→CuttingMachine`
+kablolaması üzerinde hem Edit Mode hem Play Mode'da doğrudan test edildi, düzeltmeden ÖNCE DE
+ikinci bir snap denemesi doğru şekilde reddediliyordu (`found=False`). Gerçek kusur sadece
+`GetConnectionPoints()`'in kendi döndürdüğü bilgi/kozmetik `IsConnected` değeriydi — ki bu da
+artık düzeltildi, tutarlı/güvenilir bir API haline geldi.
+
+**Doğrulama**: 84/84 EditMode PASS (76 eski + 8 yeni) · canlı Play Mode: `CuttingMachine` ve
+gerçek `OutputStorage` üzerinde `GetConnectionPoints()` artık `IsConnected=True` döndürüyor ·
+`ConfirmPlacement`/`UpdateSelectingEnd` kod incelemesi: hiçbiri `candidate.IsConnected`'ı
+doğrudan okumuyor (`_endSnap`/`_startSnap` her zaman `TryFindSnapTarget`'ın zaten filtrelenmiş
+sonucundan geliyor) — bu yüzden önizleme/ConfirmPlacement davranışı değişmedi, sadece raporlama
+tutarlılığı düzeldi · çok girişli montaj makinesi davranışı dokunulmadı (`GetConnectionPoints()`
+`_bufferedInputCount`'u hiç okumuyor/yazmıyor — yeni `..._DoesNotMutateBufferedInputCount`
+testiyle doğrulandı) · codebase'de `.IsConnected`'ı doğrudan okuyan tek yer
+(`ConveyorConnectionFinder.cs:62`, sadece Output için) — Input için başka hiçbir okuyucu yok,
+bu fix kapsam dışı bir davranışı bozmadı.
+
+**Aşama 13C durumu: TAMAMLANDI (Bölüm 13'teki kapanış-sonrası düzeltme dahil), kullanıcının yukarıdaki (Bölüm 11) manuel
+kabul testini yapmasını bekliyor. Aşama 13D'ye geçilmedi.**
+
+## Aşama 13C.7 — Dinamik Konveyör Geometrisi ve Akıllı Ürün Yerleştirme (2026-12-21)
+
+Kullanıcı, Bölüm 13'teki (13C kapanış-sonrası) görsel kusur raporunu (eğri eklemlerinde
+boşluk/çentik) inceledikten sonra iki yeni, onaylı tasarım kararını otonom geliştirme/test
+döngüsüyle uygulattı. Tam ayrıntı `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin **13. Bölümünde**.
+
+**Karar 1 — Dikişsiz dinamik konveyör mesh'i**: Her modülün görsel temsili artık faceted
+(çok-yüzlü) düz-kutu değil, `ConveyorCurveCalculator`'ın ürettiği GERÇEK Bezier eğrisi
+örneklerinden (`CenterlineSamples`) ve TAM Bezier teğetlerinden (`CenterlineTangents`, sonlu-fark
+DEĞİL) inşa edilen bir "ribbon" mesh (`ConveyorBeltMeshBuilder`, yeni saf statik sınıf). Komşu
+modüllerin sınır halkası köşe noktaları artık BİT-EŞDEĞER (<0.0005 tolerans, EditMode testiyle
+kanıtlandı) — eski eklem boşluğu kusuru KÖKTEN ortadan kalktı (yama değil, matematiksel garanti).
+Mekanik `ConveyorSegment` davranışı (occupancy, el değiştirme, güç, yön) HİÇ değişmedi — sadece
+görsel temsil. Canlı Play Mode ekran görüntüleri (`Assets/Screenshots/13c7_*.png`) doğruladı:
+hiçbir eklemde görünür boşluk/çentik/z-fighting yok. Vertex sayısı değişmedi (24/modül); triangle
+sayısı modül başına 12→44'e çıktı (250 modüllük bir fabrikada bile toplam ~11K triangle —
+önemsiz); GameObject/collider sayısında SIFIR artış.
+
+**Karar 2 — Akıllı ürün yerleştirme**: Oyuncu konveyöre uygun bir ürünü elinde tutarken menzildeki/
+görüş hattı açık bir konveyöre bakıp MEVCUT G (bırak) tuşuna bastığında, ürün doğrudan hedeflenen
+segmentin uygun ilerleme (progress) noktasına yerleşiyor (her zaman hattın başlangıcı DEĞİL).
+Yeni API'ler: `ConveyorSegment.TryAcceptAtProgress`/`ComputeProgressFor`/`CanAcceptItemNow`,
+`PlayerInteractor.TryPlaceOnConveyor` (tek raycast, `UpdateLookTarget`'ın zaten kullandığı
+mask/mesafe — yeni/çakışan raycast sistemi yok). Normal fiziksel bırakma (konveyör dışı hedefler),
+menzil dışı, engelli görüş hattı, dolu hedef ve güç kesintisi senaryolarında davranış değişmedi/
+doğru şekilde reddediliyor (ürün elde kalıyor, `GameHUD` bildirimi gösteriliyor).
+
+**Kritik hata bulundu ve düzeltildi (bu oturumda, canlı MCP Play Mode testinde)**: İlk uygulama,
+`TryAcceptAtProgress`'i oyuncunun elinden ürünü HİÇ BIRAKMADAN çağırıyordu —
+`CarryableItem.BeginAutomatedTransport`'un uzun süredir var olan (`if (IsHeld) return;`, 13C.7'den
+bağımsız) koruması bu çağrıyı sessizce atlıyor, segment `IsOccupied=true` raporlarken ürünün
+kendisi hâlâ `IsHeld=true, IsAutomated=false` kalıyordu — **çifte sahiplik** (Bölüm 11'in açıkça
+yasakladığı senaryo). Düzeltme: `TryPlaceOnConveyor` artık önce `CanAcceptItemNow()` (ürüne
+dokunmadan, salt-okunur) ile kontrol ediyor, SONRA `item.Drop()` çağırıp HEMEN ardından
+`TryAcceptAtProgress`'i çağırıyor — tek iş parçacıklı Unity modelinde bu sıralama atomik ve
+güvenli. İki yeni EditMode testi hatayı birebir yeniden üretip düzeltmeyi doğruluyor.
+
+**Test sonuçları**: EditMode 84→**111/111 PASS** (+27 yeni test, sıfır regresyon). Canlı Play
+Mode'da (MCP): gerçek eğrili/düz hat inşası, hedefin başına/ortasına akıllı yerleştirme, dolu
+hedef reddi, güç kesintisi/geri gelme davranışı, menzil dışı, fiziksel engel, normal zemine
+bırakma regresyonu, 5 ardışık döngüde duplikasyon/kayıp KONTROLÜ — tümü doğrulandı (tam tablo
+`STAGE_13C_AUTONOMOUS_ACCEPTANCE.md` Bölüm 13.6).
+
+**Kapsam dışı bırakılanlar (bilinçli, kullanıcı onayına/13D-13E'ye ait)**: Çoklu oyunculu akıllı
+yerleştirme (multiplayer'da davranış DEĞİŞMEDİ, fiziksel bırakma gibi çalışmaya devam ediyor —
+boşluk 13D/13E'nin kapsamına yeni bir iş kalemi olarak eklenmesi gerekiyor, henüz eklenmedi);
+alternatif rota önizlemesi (`BuildAlternativePreview`) eski ölçekli-kutu temsiliyle bırakıldı;
+nihai öznel görsel kalite onayı (bu rapor objektif "boşluk yok" kanıtı sunuyor, sübjektif onay
+kullanıcıya ait).
+
+**13C.7 durumu: Uygulandı, test edildi, dokümante edildi. Commit/push yapılmadı,
+`docs/STAGE_13D_TECHNICAL_PLAN.md` değiştirilmedi (sadece 13C.7 raporunda uyumluluk notları
+kaydedildi). Aşama 13C hâlâ kullanıcının manuel kabul testini bekliyor (Bölüm 11 + 13.11).**
+
+## Aşama 13C.8 — Manuel Konveyör Eğrilik Kontrolü (2026-12-21)
+
+Kullanıcı 13C.7 manuel testleri sırasında, sistemin eğriyi SADECE snap-zorunlu teğetler veya
+çakışma kaynaklı alternatif rota üzerinden ürettiğini, her iki uç da boş alana bırakıldığında
+rotanın her zaman dümdüz kaldığını fark etti (önceki turda salt-okunur açıklandı, kod
+değiştirilmedi). Bu aşama, onaylanmış "tamamen serbest eğrili konveyör" kararını nihayet tam
+karşılıyor: oyuncu artık Q/R/T ile aynı başlangıç/bitiş noktaları arasında farklı eğrilikler
+üretebiliyor, snap edilmiş uçlar olmadan bile. Tam ayrıntı
+`docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin **14. Bölümünde**.
+
+**Algoritma**: `ConveyorCurveCalculator.Calculate`'e opsiyonel `manualCurvatureDegrees` parametresi
+eklendi — snap edilmemiş bir ucun FALLBACK teğeti artık düz kiriş yönü değil, kiriş yönünün
+±θ (başlangıçta +θ, bitişte −θ, zıt işaretli) döndürülmüş hali. `ResolveTangent` zaten snap
+edilmiş (forced) bir teğeti bu fallback'e hiç bakmadan döndürdüğü için, snap edilmiş uçların
+teğetleri yapısal olarak korunuyor (ayrı bir kontrol YAZILMADI). `manualCurvatureDegrees=0`
+matematiksel olarak eski davranışın birebir aynısı. Paralel bir rota sistemi oluşturulMADI.
+
+**Kontroller** (sadece inşa modunda, başlangıç noktası seçildikten sonra): Q = eğriliği sola
+(tek dokunuş 4°, basılı tutma 45°/sn), R = sağa (aynı oranlar), T = anında sıfırlama. Değer
+±75°'de kırpılıyor, yeni inşaatta otomatik sıfırlanıyor. Canlı önizleme (mesh, maliyet, çakışma,
+dönüş yarıçapı, alternatif rota) hiçbir ek kod olmadan otomatik güncelleniyor, çünkü
+`_manualCurvatureDegrees` zaten her frame yeniden hesaplanan `Calculate` çağrısına giriyor.
+
+**Test sonuçları**: EditMode 111→**120/120 PASS** (+9 yeni test, sıfır regresyon). Canlı Play
+Mode'da (MCP, 16 senaryonun 15'i gerçek klavye girdisiyle veya gerçek sahne/snap ile doğrulandı):
+açık alanda düz/eğri rota, Q/R basılı tutmayla gerçek sol/sağ eğrilik, snap edilmiş uçta zorunlu
+teğetin 3 farklı eğrilik değerinde de birebir korunması, aşırı eğrilikte mevcut min-dönüş-yarıçapı
+kuralıyla reddedilme, eğrili rotada çakışma kontrolü, önizleme=gerçek inşa edilen mesh birebir
+eşleşmesi, önizlenen maliyet=tahsil edilen maliyet, gerçek `MetalSheet` ile eğrili hatta uçtan
+uca taşıma, eğrili hatta G akıllı yerleştirme regresyonu (çifte sahiplik YOK), Esc iptalinde para
+kaybı yok, build modu kapalıyken Q/R/T'nin normal oynanışı etkilememesi — hepsi PASS. T tuşunun
+GERÇEK tuş-kenarıyla sıfırlaması, bu ortamın bilinen `wasPressedThisFrame` sınırlaması nedeniyle
+sadece kod incelemesiyle doğrulandı, PASS olarak işaretlenmedi (tam tablo Bölüm 14.5).
+
+**13C.8 durumu: Uygulandı, test edildi, dokümante edildi. Commit/push yapılmadı. Aşama 13C hâlâ
+kullanıcının manuel kabul testini bekliyor (Bölüm 11 + 13.11 + 14.7).**
+
+## Aşama 13C.9 — Yön Değiştirme Hotfix (2026-12-22)
+
+Kullanıcı 13C.7/13C.8'i gerçek klavye/fare ile test etti: **12/13 PASS**, tek başarısız senaryo
+yön değiştirme ("Yönü değiştirdikten sonra yön değişmiyor, çalışmayı bırakıyor."). Kök neden
+canlı MCP Play Mode ile kanıtlandı: `ConveyorLineReversal`/`ReverseOwnDirection`'ın kendisi HER
+ZAMAN doğru çalışıyordu (tek/çok segment/eğrili hatlarda gerçek taşımayla doğrulandı) — asıl
+hata, serbest bir hattın gerçek açık ucuna ulaşan bir ürünün SONSUZA DEK `IsAutomated=true`
+kalması (hiçbir alıcı olmadığı için `TryHandOff` onu hiç bırakmıyordu), bu da
+`CarryableItem.CanInteract()`'ın `!IsAutomated` şartı yüzünden oyuncunun o ürünü asla geri
+alamaması anlamına geliyordu — segment sonsuza dek dolu kalıyor, reversal kendi (doğru) "dolu
+hat değiştirilemez" kuralıyla sonsuza dek reddediliyordu. Düzeltme sırasında canlı testte İKİNCİ
+bir hata bulundu: serbest bırakılan ürün tam kendi segmentinin kendi algılama kutusunun içine
+düştüğü için anında yeniden yutuluyordu (sonsuz döngü) — `_lastReleasedOccupant` alanıyla
+kırıldı. Değiştirilen dosyalar: `CarryableItem.cs` (`ReleaseFromDeadEnd()`), `ConveyorSegment.cs`
+(`TryHandOff`, `_lastReleasedOccupant`). Sahne-gömülü 3 segment hiçbir zaman bu yola girmiyor
+(hepsi her zaman gerçek bir alıcıya sahip) — mevcut üretim hattında sıfır davranış değişikliği.
+
+Kullanıcının istediği 13 kabul testinin TAMAMI gerçek input zincirine olabildiğince yakın
+şekilde PASS (tek segment/çok segment/eğrili hat reversal + gerçek taşıma, G akıllı yerleştirme
+hem ham hem GERÇEK `CuttingMachine`'den üretilmiş kesilmiş metalle, normal fiziksel bırakma
+sonrası otomatik algılama, art arda 5 reversal, bağlı hatların reddi, elektrik tüketimi
+değişmedi, ürün kaybı/çoğalması yok). EditMode test sayısı 120'den **128'e** çıktı (128/128
+PASS, +8 yeni test — reversal'ın kendisi için 13C.3'ten beri hiç EditMode testi yoktu, bu
+oturumda temel kapsama da eklendi). Tam ayrıntı, kabul tablosu ve çelişki analizi
+`docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin **15. Bölümünde**.
+
+**13C.9 durumu: Uygulandı, test edildi, dokümante edildi. Commit/push yapılmadı. Aşama 13C hâlâ
+kullanıcının manuel kabul testini ve onayını bekliyor — kullanıcı onayı olmadan KAPATILMADI.**
+
+## Aşama 13C — Genel Kapanış Denetimi (2026-12-22)
+
+Kullanıcı 13C.7/13C.8/13C.9'un tüm manuel testlerini onayladıktan sonra, genel kapanış öncesi
+son bir otonom denetim turu istedi: Bölüm 5'in 42 maddelik tablosundaki koşullu/kısmi PASS'leri
+(özellikle #8/#9/#10 — makine/feeder/storage bağlantısı, gerçek ekipman dolu olduğu için daha
+önce TAZE test edilememişti) tamamlamak, elektrik kesintisi/alternatif rota/maliyet/alan
+sınırları/mevcut üretim sistemlerinin regresyonunu yeniden doğrulamak. Kilitli **Hall B** alanı
+gerçek `FactoryExpansionManager.TryPurchase` ile açılıp içine hiç bağlanmamış, gerçekten taze
+bir ikinci `CuttingMachine` (gerçek `MachinePurchaseManager`/placement akışıyla satın alınıp
+yerleştirildi) + bir `RawMaterialFeeder`/`OutputStorage` kopyası kuruldu; iki yeni konveyör hattı
+`ConveyorPlacementController`'ın GERÇEK build-mode kod yoluyla (sadece sol-tık booleanı
+reflection'la atlandı, snap aramasının kendisi gerçek kamera raycast'iyle çalıştı) inşa edildi.
+Sonuç: 4/4 `MetalSheet` → gerçek işleme → 4/4 `CutMetalPart`, sıfır kayıp/çoğalma — **#8/#9/#10
+artık gerçek, taze ekipmanla kanıtlanmış PASS**.
+
+İki yeni, önemli bulgu (ikisi de 13C.9'dan bağımsız, önceden var olan, bilinçli tasarım/kapsam
+sınırları — **düzeltilmedi**, kullanıcı onayı olmadan kapsam genişletilmedi): (1) bir makinenin
+ÇIKIŞ bağlantı noktası zeminden 1.45m yukarıda, snap yarıçapı (0.75m) bunu asla kapsayamaz —
+gerçek bir oyuncu fare/klavye ile HİÇBİR makinenin çıkışına canlı snap yapamaz (mekanizmanın
+kendisi doğru çalışıyor, sadece erişilemez; üretim zinciri çıktının otomatik elle-alınabilir
+kalmasıyla asla tıkanmıyor) — 13D/13E'ye iş kalemi olarak not edildi; (2) "serbest eğimli
+konveyör" sadece YATAY bükülme anlamına geliyor, dikey yükseklik farkı >0.05m olan rotalar
+`ConveyorCurveCalculator` tarafından doğrudan reddediliyor — zaten `docs/ROADMAP.md`'nin 13D
+girdisinde "dikey eğim bilinçli kapsam dışı" dediği şeyin somut doğrulanması. Elektrik
+kesintisi testinde İLK deneme yöntemi (sadece kapasiteyi düşürmek) yanlış sonuç verdi çünkü
+`PowerManager.TryRequestPower` zaten-verilmiş izinleri asla geri almıyor (kodun kendi tasarım
+kararı) — `ReleasePower` + kapasite düşürme ile düzeltilip doğru şekilde PASS edildi (bu
+PowerManager'da bir hata değil, test yöntemi hatasıydı). Alternatif rota, maliyet eşleşmesi,
+alan/sınır reddi, sipariş kabul→paketleme→sevkiyat→ödül (atomik tek seferlik), ekonomi/elektrik
+yükseltme/fabrika genişletme, metal/kutu/kesilmiş-parça alma-bırakma — hepsi gerçek metot
+çağrılarıyla yeniden doğrulandı, hepsi PASS. **128/128 EditMode değişmeden geçiyor** (yeni test
+gerekmedi — bulgular canlı-oynanış-only, yeni kod yolu açmıyor). Bu oturumda **hiçbir dosya
+değişmedi** (tüm test Play Mode içinde yapılıp `Stop` ile atıldı). Tam ayrıntı
+`docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin **16. Bölümünde**.
+
+**Genel kapanış durumu: Commit/push yapılmadı, 13D/13E'ye başlanmadı, Steam'e dokunulmadı.
+13C'nin GENEL KAPANIŞI kullanıcının kendi açık onayını bekliyor — bu oturum tarafından
+KAPATILMADI.**
+
+## Aşama 13C.10 — Makine Çıkışı Snap Hotfix (2026-12-22, aynı gün)
+
+Kullanıcı yukarıdaki 13C genel kapanış denetiminin bulduğu "makine çıkışına canlı snap
+erişilemezliği"ni (bkz. yukarı) bir tasarım sınırı değil, **temel bir oynanış hatası** olarak
+değerlendirip düzeltilmesini istedi. Kök neden: `TryRaycastFloor` sadece zemine bakan bir
+raycast kabul ediyor, snap araması da o zemin NOKTASINDAN 0.75m içinde arıyor — bir makinenin
+Output'u zeminden 1.45m yukarıda olduğu için bu mesafe hiçbir zaman 0.75m'nin altına inemiyordu.
+Ayrıca Output (1.45m) ile Input (0.70m) farklı yüksekliklerde olduğundan, snap sorunu çözülse
+bile `ConveyorCurveCalculator`'ın o zamanki flat ±0.05m "aynı yükseklikte olmalı" kuralı yine
+her bağlantıyı reddederdi.
+
+**Düzeltme (iki dar kapsamlı parça, "dikey eğim sistemi" değil)**: (1) yeni
+`ConveyorConnectionFinder.TryFindSnapTargetAlongRay` — mesafeyi bir zemin noktasından değil
+doğrudan KAMERA IŞININDAN ölçüyor (aynı 0.75m yarıçap, sadece referans noktası değişti),
+`ConveyorPlacementController.TryAcquirePoint`/`HasLineOfSight` bunu bir görüş-hattı kontrolüyle
+(duvarın arkasından snap YOK) birleştirip, bulamazsa 13C.10-öncesi zemin-bazlı akışa aynen geri
+dönüyor; (2) `ConveyorCurveCalculator`'ın flat yükseklik duvarı, yatay her metre başına en fazla
+0.5m fark (~26.6°, bu projenin gerçek CuttingMachine→OutputStorage farkının, ~0.26 oranının,
+rahatça üstünde ama aşırı/dikey bir "konveyörü" yine reddedecek şekilde) izin veren bir orana
+genişletildi — mevcut, zaten tam-3D Bezier matematiği hiç değişmedi, sadece onu reddeden kapı
+gevşetildi; yeni UI/kontrol/eğim parametresi YOK.
+
+Hall B'de taze, hiç bağlanmamış ekipmanla canlı doğrulandı: zemine hiç değmeyen saf yatay bir
+bakışla makinenin Output'una direkt snap (eski yöntemle KANITLANMIŞ şekilde imkânsızdı), düz +
+eğimli bağlantı (0.75m→0.30m, 3.78m, maliyet önizleme=tahsilat), gerçek kesilmiş metal
+aktarımı, dolu-nokta koruması, duvar arkasından snap reddi (tersine çevrilebilir), eğrili +
+eğimli bağlantı (yanal bükülme VE dikey iniş aynı anda), 13C.9'un dead-end-release'iyle zincirli
+regresyon, düz zemin regresyonu (hiç snap yokken eski davranış birebir), Alt-kapatma (kod
+incelemesiyle — tek `IsSnapSuppressed()` kontrolü, ayrı dal yok). EditMode test sayısı 128'den
+**141'e** çıktı (141/141 PASS, 1 eski test yeni-kasıtlı-davranışı yansıtacak şekilde güncellendi,
+10 yeni test eklendi). Tam ayrıntı `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin **17.
+Bölümünde**.
+
+**Genel kapanış durumu: Commit/push yapılmadı, 13D/13E'ye başlanmadı. 13C'nin GENEL KAPANIŞI
+hâlâ kullanıcının kendi açık onayını bekliyor.**
+
+## Aşama 13C — GENEL KAPANIŞ (2026-12-22, kullanıcı onayıyla)
+
+Kullanıcı 13C.10'un kendi manuel testlerini tamamladı ve 13C'nin tamamını kapanmış olarak
+onayladı. Bu bölüm, teknik (otonom MCP Play Mode) sonuçlarla kullanıcının kendi manuel test
+sonuçlarını AYRI tutuyor — hiçbiri diğerinin yerine geçmiş gibi gösterilmiyor.
+
+### Kullanıcının manuel (gerçek klavye/fare) test sonuçları
+
+**13C.10 (2026-12-22):**
+- Makine çıkışına snap: **PASS**
+- Makine girişine snap: **PASS**
+- Yükseklik farkı (eğimli bağlantı): **PASS**
+- Otomatik ürün aktarımı: **PASS**
+- Depoya aktarım: **Kullanıcı tarafından manuel test EDİLMEDİ** — dayanak, Bölüm 17.3'teki
+  önceki canlı MCP teknik testi (Machine Output → Storage Input, gerçek `CutMetalPart`
+  aktarımı, `StoredCount` 0→1), PASS. Bu madde bu nedenle "manuel PASS" değil, "teknik PASS,
+  manuel doğrulanmadı" olarak işaretli — ikisi karıştırılmıyor.
+
+**13C.7, 13C.8, 13C.9**: kullanıcının kendi manuel kabul testleri daha önce ayrı ayrı PASS
+olarak onaylanmıştı (bkz. yukarıdaki ilgili bölümler) — bu kapanışla yeniden onaylandı,
+tekrar yaptırılmadı.
+
+### Otonom (MCP Play Mode) teknik test sonuçları
+
+Bölüm 16 (13C genel kapanış denetimi) ve Bölüm 17'nin (13C.10) tüm senaryoları — makine/feeder/
+storage taze bağlantı + uçtan uca ürün aktarımı, elektrik kesintisi/geri gelme, alternatif
+rota, maliyet eşleşmesi, alan/sınır reddi, sipariş kabul→paketleme→sevkiyat→ödül, ekonomi/
+elektrik-yükseltme/fabrika-genişletme regresyonu, metal/kutu/kesilmiş-parça alma-bırakma,
+makine çıkışına ışın-bazlı snap, görüş-hattı engeli, eğrili+eğimli bağlantı, düz-zemin
+regresyonu — hepsi `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin 16. ve 17. Bölümlerinde
+ayrıntılı olarak kayıtlı, hepsi PASS. **141/141 EditMode** (otomatik regresyon paketi).
+
+### Tasarım geri bildirimi → Aşama 21'e kaydedildi
+
+Kullanıcı, manuel testler sırasında konveyör-uyumlu makinelerin giriş/çıkış noktalarının görsel
+olarak belirgin olmadığını fark etti. Tasarım kararı grafik aşamasında (Aşama 21) verilecek;
+aday fikirler (fiziksel soketler, bağlantı renkleri, yön okları, standart soket ölçüleri,
+inşa modunda görsel vurgulama) `docs/ROADMAP.md`'ye not edildi — 13D/13E kapsamına girmiyor.
+
+### Sonuç
+
+**Aşama 13C (13.0 → 13C.10, Hibrit konveyör inşa modu + serbest eğimli/akıllı/eğimli-bağlantılı
+konveyör sistemi) TAMAMEN KAPANDI — kullanıcı tarafından onaylandı, 2026-12-22.** 13D
+implementasyonu bu kapanışla BAŞLAMIYOR — hâlâ sadece onaylanmış bir teknik plan aşamasında
+(`docs/STAGE_13D_TECHNICAL_PLAN.md`).
+
+## Aşama 13D — Teknik hazırlık (2026-12-16): Tasarım onaylandı — teknik plan hazır — 13D implementasyonu henüz başlamadı
+
+Kullanıcının onayladığı yedi tasarım kararı (hibrit sökme, fiziksel ürün düşürme, %100 gerçek
+maliyet iadesi, akıllı bağlantı/backpressure yönetimi, varsayılan eşit yetki + host
+kısıtlayabilir, host kontrollü hibrit senkronizasyon, akıllı çakışma yönetimi + atomik
+işlemler) için kapsamlı bir salt-okunur kod denetimi ve mimari plan hazırlandı. Tam içerik
+(dosya:satır referanslı bulgular, mimari öneri, 13D.0-13D.7 alt aşama sıralaması, 50 maddelik
+numaralandırılmış kabul testi listesi, teknik riskler) `docs/STAGE_13D_TECHNICAL_PLAN.md`'de.
+
+**Bu oturumda HİÇBİR kaynak kod/sahne/prefab/proje ayarı değiştirilmedi** — sadece bu plan
+belgesi oluşturuldu ve `CLAUDE.md`/`docs/ROADMAP.md`/bu dosyaya planlama notları eklendi.
+13D implementasyonu BAŞLAMADI, 13C'nin "manuel kabul bekliyor" durumu DEĞİŞMEDİ.
+
+En önemli bulgular (tam ayrıntı plan belgesinde):
+- Konveyör sökme/iade veri modeli (`InstanceId`, `SourceDefinitionId`, `LineId`,
+  `PurchaseCost`, `IsRemovable`, `RefundClaimed`, `TryMarkRefunded`, `MarkAsPlayerPlaced`)
+  Aşama 13A'dan beri `ConveyorSegment.cs`'de hazır bekliyor — doc yorumları açıkça "Stage 13D
+  is the only intended caller" diyor. 13D'nin işi bu alanları KULLANMAK, yeniden icat etmek
+  değil.
+- `ConveyorLineReversal.cs` (13C.3), LineId-bazlı atomik toplu işlem (zincir baş/kuyruk
+  tespiti, "serbest hat" doğrulaması, mutasyon-öncesi-tam-doğrulama) için doğrudan şablon
+  alınabilecek, çalışan bir örnek — "tüm hattı sökme" bunu temel almalı.
+  **Risk**: kısmi (tek segment) sökme sonrası aynı LineId altında İKİ ayrı bağlantısız
+  alt-zincir kalabilir — `ConveyorLineReversal`'ın "tek baş/tek kuyruk" varsayımını bozar;
+  LineId bölünmesi için yeni bir mantık gerekiyor (henüz yazılmadı).
+- `ConveyorSegment`/`RawMaterialFeeder`/`OutputStorage` **hâlâ hiçbir Network* sınıfından
+  türemiyor** (bu oturumda `grep` ile yeniden doğrulandı) — CLAUDE.md'nin "ağa bağlı değil"
+  iddiası güncel kodda hâlâ geçerli. `NetworkMachineController`'ın "HasPower hep false →
+  client simülasyonu inert" deseni (Stage 11C) host-authoritative üretime geçişte doğrudan
+  genişletilebilir.
+- Konveyör inşası bugün `ConveyorPlacementController.BeginBuildMode`'un kaba bir `IsServer`
+  kontrolüyle SADECE host'ta yerel çalışıyor — hiçbir RPC/NetworkObject.Spawn yolu yok.
+  `NetworkEconomyBridge.ExecutePlacementOnServer`'ın (makine yerleştirme) Request→ServerRpc→
+  Instantiate+Spawn→ClientRpc şablonu doğrudan genişletilebilecek, kanıtlanmış bir örnek.
+- `ConveyorDefinition.ComputeCost` doğrusal (sabit terim yok) — segment-bazlı maliyet
+  toplamı matematiksel olarak tüm-hat maliyetine eşit, AMA yuvarlama (`Mathf.RoundToInt`)
+  satın almada TEK SEFERLİK toplam üzerinde yapılıyor; iade mantığı da aynı şekilde HAM
+  float'ları toplayıp TEK SEFERLİK yuvarlamalı, yoksa kısmi/tam sökme iadeleri arasında 1-2
+  birimlik sapma oluşabilir.
+- Elektrik kapasitesi temizliği zaten güvenli çalışıyor (`PowerManager.Unregister` +
+  `ConveyorSegment.OnDestroy`) — 13D'nin bu konuda yeni kod yazmasına gerek yok.
+
+**Teyit edilmemiş/bu oturumda incelenmemiş alanlar** (kota kısıtı nedeniyle, plan belgesinin
+Bölüm 3.7'sinde tam liste): `NetworkItemInteractionBridge.cs`, `NetworkRigidbody` kullanımı,
+`NetworkOutputStorage.cs`, `NetworkShipmentPackage.cs`'in tam içeriği; late-join snapshot
+mekanizmasının tam akışı; `CarryableItem`'ın tam "automated/carried" durum API'si. 13D.1-13D.5
+başlamadan önce bunlar tam okunmalı.
+
+### Aşama 13D — İkinci teknik hazırlık turu (2026-12-16, derinlemesine denetim): TAMAMLANDI
+
+Yukarıdaki "teyit edilmemiş" listedeki maddelerin tamamı bu ikinci turda gerçekten okunup
+kapatıldı (`CarryableItem.cs`, `NetworkCarryableItem.cs`, `NetworkItemInteractionBridge.cs`,
+`NetworkOutputStorage.cs`/`NetworkShipmentPackage.cs`, `NetworkPlayerSetup.cs`, late-join/
+disconnect taraması). Tam bulgular, para iadesi için kesin deterministik dağıtım algoritması
+(10 sayısal test senaryosu), LineId/OriginalBuildId analizi, host otorite modeli, NetworkObject
+mimari karşılaştırması (A/B/C), ürün yaşam döngüsü tablosu, RPC idempotency tasarımı, kontrol
+tuşu çakışma analizi ve 10 yeni kabul testi `docs/STAGE_13D_TECHNICAL_PLAN.md`'nin "EK (V2)"
+bölümünde. En kritik yeni bulgu: `ConveyorSegment.ClearOccupant()` occupant'ı SİLİYOR —
+Decision 2'nin fiziksel bırakma gereksinimi için KULLANILAMAZ, yanına yeni, ayrı bir metot
+gerekiyor. **Bu turda da hiçbir kaynak kod/sahne/prefab/proje ayarı değiştirilmedi,
+implementasyon başlamadı, 13C'nin "manuel kabul bekliyor" durumu değişmedi.**

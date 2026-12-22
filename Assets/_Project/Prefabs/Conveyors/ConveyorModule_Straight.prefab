@@ -149,6 +149,9 @@ MonoBehaviour:
   - {fileID: 931386567643578613}
   - {fileID: 4166362927802651375}
   markerLoopSpeed: 0.5
+  detectionHalfWidth: 0.4
+  detectionHalfHeight: 0.35
+  detectionHeightOffset: 0.25
 --- !u!1 &2783316984514002103
 GameObject:
   m_ObjectHideFlags: 0
@@ -313,6 +316,7 @@ GameObject:
   - component: {fileID: 1003093403082018670}
   - component: {fileID: 7155424150447564983}
   - component: {fileID: 4663288454936835555}
+  - component: {fileID: 251664186300818187}
   m_Layer: 0
   m_Name: BeltVisual
   m_TagString: Untagged
@@ -413,3 +417,15 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &251664186300818187
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7473828841568597759}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4574d47a25f08948a50ffae53097005, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Shiftworks.Conveyors.ConveyorSegmentInteractionForwarder

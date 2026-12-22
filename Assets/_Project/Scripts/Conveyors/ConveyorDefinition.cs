@@ -33,6 +33,12 @@ namespace Shiftworks.Conveyors
         [SerializeField] private float moduleLength = 2f;
         [SerializeField] private float moduleWidth = 0.6f;
 
+        // (Stage 13C) Tightest curve this module type may be built with — ConveyorCurveCalculator
+        // rejects any route whose sampled curvature would require a smaller radius. 1.5m is a
+        // first estimate (2.5x moduleWidth), not a value the user has finalized — tune against
+        // real Play Mode testing of how a curved chain actually looks/behaves.
+        [SerializeField] private float minTurnRadius = 1.5f;
+
         // (Stage 13A) Local-space (module-pivot-relative) offsets for where this module's
         // own input/output connection points sit — lets a placement preview (13B) compute
         // world-space snap points for a module that hasn't been instantiated yet. For a
@@ -44,6 +50,16 @@ namespace Shiftworks.Conveyors
 
         [Header("Economy")]
         [SerializeField] private float costPerUnitLength = 5f;
+
+        // (Stage 13C.4, Decision 5) Real-route-length-based power draw — a line's total
+        // demand is the sum of each of its segments' own (length x this coefficient), which
+        // is automatically independent of how many modules the route was tiled into (lengths
+        // are additive). 0.1 kW/m chosen deliberately, not left at the brief's own placeholder
+        // by accident: a typical built line (10-20m) then costs roughly 1-2 kW, a small
+        // fraction of a single machine's 4 kW default and comfortably inside the factory's
+        // 10/20 kW starting/upgraded capacity — conveyors stay a minor, predictable add-on to
+        // the power budget rather than competing with machines for it.
+        [SerializeField] private float powerPerMeterKw = 0.1f;
 
         [Header("Transport")]
         [SerializeField] private float transportSpeed = 1.5f;
@@ -59,9 +75,11 @@ namespace Shiftworks.Conveyors
         public ConveyorModuleType ModuleType => moduleType;
         public float ModuleLength => moduleLength;
         public float ModuleWidth => moduleWidth;
+        public float MinTurnRadius => minTurnRadius;
         public Vector3 LocalInputOffset => localInputOffset;
         public Vector3 LocalOutputOffset => localOutputOffset;
         public float CostPerUnitLength => costPerUnitLength;
+        public float PowerPerMeterKw => powerPerMeterKw;
         public float TransportSpeed => transportSpeed;
         public GameObject ModulePrefab => modulePrefab;
         public GameObject PreviewPrefab => previewPrefab != null ? previewPrefab : modulePrefab;
@@ -95,9 +113,21 @@ namespace Shiftworks.Conveyors
                 return false;
             }
 
+            if (minTurnRadius <= 0f)
+            {
+                reason = "minTurnRadius pozitif olmalı";
+                return false;
+            }
+
             if (costPerUnitLength < 0f)
             {
                 reason = "costPerUnitLength negatif olamaz";
+                return false;
+            }
+
+            if (powerPerMeterKw < 0f)
+            {
+                reason = "powerPerMeterKw negatif olamaz";
                 return false;
             }
 

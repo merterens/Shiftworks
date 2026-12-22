@@ -157,6 +157,26 @@ namespace Shiftworks.Items
             _rigidbody.detectCollisions = true;
         }
 
+        /// <summary>(Stage 13C.9) Called only by ConveyorSegment.TryHandOff when a belt has
+        /// no downstream receiver at all (a player-built free-standing line's open end) —
+        /// releases the item back to normal, player-pickable physics exactly where it already
+        /// sits, instead of leaving it IsAutomated forever with no way for anyone to ever
+        /// reclaim it. Before this, CanInteract() (which requires !IsAutomated) permanently
+        /// refused the player's own E-pickup for such an item, which in turn left the
+        /// segment's IsOccupied stuck true forever — silently jamming both the belt itself and
+        /// ConveyorLineReversal.TryReverseLine's occupancy check for the whole line. No-op if
+        /// the item isn't actually automated (defensive, mirrors Drop()/Interact()'s own
+        /// early-out shape).</summary>
+        public void ReleaseFromDeadEnd()
+        {
+            if (!IsAutomated)
+            {
+                return;
+            }
+
+            EndAutomatedTransport();
+        }
+
         private void FixedUpdate()
         {
             if (!IsHeld)

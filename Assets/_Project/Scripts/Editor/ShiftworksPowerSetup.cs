@@ -37,11 +37,15 @@ namespace Shiftworks.EditorTools
         [MenuItem("Shiftworks/Setup/21. Add Power Panel To Scene")]
         public static void AddPowerPanelMenuItem() => AddPowerPanelToScene();
 
+        [MenuItem("Shiftworks/Setup/22. Add Conveyor Usage Text To Power Panel (13C.4)")]
+        public static void AddConveyorUsageTextMenuItem() => AddConveyorUsageTextToPowerPanel();
+
         [MenuItem("Shiftworks/Setup/Apply Power System (Managers + Panel)")]
         public static void ApplyPowerSystem()
         {
             AddPowerSystemToScene();
             AddPowerPanelToScene();
+            AddConveyorUsageTextToPowerPanel();
         }
 
         private static void AddPowerSystemToScene()
@@ -211,6 +215,55 @@ namespace Shiftworks.EditorTools
             AssetDatabase.SaveAssets();
 
             Debug.Log("[Shiftworks] Elektrik panosu terminali ve paneli sahneye eklendi.");
+        }
+
+        /// <summary>(Stage 13C.4, Decision 5) Idempotent — inserts the new conveyor-usage
+        /// line into the EXISTING scene panel's currently-unused ~45px gap between
+        /// WarningText (bottom edge y≈-138) and the Upgrade/Close buttons (top edge y≈-183),
+        /// so nothing already positioned needs to move. Safe to re-run: a no-op once the
+        /// Text already exists.</summary>
+        private static void AddConveyorUsageTextToPowerPanel()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                Debug.LogWarning("[Shiftworks] İşlem iptal edildi: açık sahnede kaydedilmemiş değişiklikler vardı.");
+                return;
+            }
+
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+            GameObject canvasGo = GameObject.Find("PowerPanelCanvas");
+            GameObject panelRootGo = GameObject.Find("PanelRoot");
+            if (canvasGo == null || panelRootGo == null)
+            {
+                Debug.LogError("[Shiftworks] Elektrik panosu bulunamadı. Önce '21. Add Power Panel To Scene' çalıştırılmalı.");
+                return;
+            }
+
+            PowerPanelUI panelUi = canvasGo.GetComponent<PowerPanelUI>();
+            if (panelUi == null)
+            {
+                Debug.LogError("[Shiftworks] PanelUI bileşeni bulunamadı.");
+                return;
+            }
+
+            if (panelRootGo.transform.Find("ConveyorUsageText") != null)
+            {
+                Debug.Log("[Shiftworks] Konveyör tüketimi metni zaten ekli, dokunulmadı.");
+                return;
+            }
+
+            Text conveyorUsageText = CreateText(panelRootGo.transform, "ConveyorUsageText", "-", 16, TextAnchor.MiddleCenter,
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -160f), new Vector2(480f, 26f));
+            conveyorUsageText.color = new Color(0.6f, 0.85f, 1f);
+
+            SerializedObject so = new SerializedObject(panelUi);
+            so.FindProperty("conveyorUsageText").objectReferenceValue = conveyorUsageText;
+            so.ApplyModifiedProperties();
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log("[Shiftworks] Konveyör tüketimi metni elektrik panosuna eklendi.");
         }
 
         private static PowerPanelUI BuildPowerPanel()

@@ -23,7 +23,7 @@ ertelendi; **hiçbir eski özellik kaybedilmedi** — tam eşleme aşağıdaki "
 | 10 | Kayıt / yükleme sistemi (save/load) | 🛠️ Geliştirildi — kullanıcı testleri bekleniyor (bkz. Notlar — "30/30" iddiası doğrulanamadı) |
 | 11 | Gerçek host-authoritative 2 oyunculu multiplayer co-op (Netcode/RPC entegrasyonu) | ✅ **Tamamlandı** — 11A/11B/11C tümü kullanıcı tarafından test edildi ve onaylandı (11C'nin son turu 10/10, paketleme/sevkiyat 9/9) |
 | 12 | **Temel Steam entegrasyonu** (Steamworks SDK, Steam transport, Host/Client bağlantı altyapısı — mevcut yerel/LAN sistemi yedek olarak korunur) | 🛠️ Kısmen geliştirildi (12A/Adım 1) — kapsam netleştirilmeyi bekliyor, **lobi/davet/4-8 oyuncu/kararlılık Aşama 25-26'ya ertelendi** |
-| 13 | Hibrit konveyör inşa modu (onaylı tasarım — otomatik güzergâh, %100 iade, host-authoritative) | ✅ **13.0/13A/13B TAMAMLANDI** — 49/49 EditMode testi geçti, Play Mode'da düz+köşeli güzergâh doğrulandı; kullanıcının gerçek oynanışta bulduğu iki kritik hata (metal eşya alım/bırakma kilitlenmesi, oyuncu-yapımı konveyörlerin ürün taşımaması) düzeltildi ve **kullanıcı tarafından manuel kabul testiyle onaylandı** — 13C (otomatik bağlantı, köşe parçaları) sıradaki adım |
+| 13 | Hibrit konveyör inşa modu (onaylı tasarım — otomatik güzergâh, %100 iade, host-authoritative) + **13D**: sökme/iade + multiplayer host-authoritative üretim | ✅ **13C TAMAMEN KAPANDI (2026-12-22, kullanıcı onayı ile)** — 13.0-13C.10 kod+test tamamlandı (141/141 EditMode), 13A-13C.10'un TÜMÜ kullanıcı tarafından manuel test edilip onaylandı. Serbest açılı/yarıçaplı eğimli konveyör, akıllı snap bağlantıları (makine çıkışı dahil, 13C.10), otomatik+manuel yön, uzunluğa bağlı elektrik, çakışma/alan/bakiye doğrulaması + deterministik alternatif rota önerisi, sınırlı/oranlı yükseklik toleransı. Ayrıntılı kabul tablosu, teknik (otonom MCP) ve manuel (kullanıcı) test sonuçları ayrı ayrı `docs/PROJECT_STATUS.md`'deki "Aşama 13C — NİHAİ RAPOR" ve "Aşama 13C — GENEL KAPANIŞ" bölümlerinde. **13D (2026-12-16): tasarım onaylandı, teknik plan hazır (`docs/STAGE_13D_TECHNICAL_PLAN.md`), implementasyon HENÜZ BAŞLAMADI** — Splitter/Merger/dikey eğim (genel mekanik)/forklift hâlâ bilinçli kapsam dışı; makine giriş/çıkış soketlerinin görsel belirginliği Aşama 21'e not edildi (yukarı bakın) |
 | 14 | Forklift ve palet lojistiği (araçla taşıma, toplu nakliye) | Planlandı |
 | 15 | Gece-gündüz döngüsü ve vardiya sistemi | Planlandı |
 | 16 | Uyuma ve sabaha geçme (zaman atlama, enerji/yorgunluk) | Planlandı |
@@ -39,6 +39,30 @@ ertelendi; **hiçbir eski özellik kaybedilmedi** — tam eşleme aşağıdaki "
 | 26 | 1–8 oyunculu testler ve bağlantı kararlılığı | Planlandı (ertelendi — bkz. stratejik karar) |
 | 27 | Kapalı beta ve son hata düzeltmeleri | Planlandı |
 | 28 | Steam yayın hazırlıkları | Planlandı |
+
+### Aşama 21 için kullanıcı geri bildirimi (2026-12-22, 13C genel kapanışı sırasında kaydedildi)
+
+Kullanıcı 13C.10'un manuel testleri sırasında, makine çıkışına canlı snap artık mümkün olsa
+da konveyör-uyumlu makinelerin giriş/çıkış noktalarının **görsel olarak belirgin olmadığını**
+belirtti — oyuncu şu an bir makinenin hangi yüzünün/noktasının bağlantı için kullanılacağını
+sahne geometrisinden tahmin etmek zorunda. Tasarım kararı **Aşama 21'de (3D modeller/grafik/
+animasyon)** verilecek; bu oturumda sadece aday fikirler not ediliyor, hiçbiri şimdi
+uygulanmadı:
+
+- Her konveyör-uyumlu makinede/ekipmanda **belirgin fiziksel giriş/çıkış soketleri** (küçük
+  bir çıkıntı/yuva, kablo-benzeri bir port gibi okunabilir bir şekil).
+- **Bağlantı renkleri** — örn. Output için bir renk, Input için başka bir renk, tutarlı bir
+  kod boyunca.
+- **Yön okları** — soketin üzerinde veya yakınında, ürünün hangi yöne akacağını gösteren
+  sabit bir görsel işaret (inşa modunun zaten kullandığı akış-okuyla aynı ailede olabilir).
+- **Standart soket ölçüleri** — tüm makine/feeder/storage prefab'ları arasında tutarlı bir
+  boyut/konum kuralı, böylece oyuncu bir kez öğrendiği "soket nasıl görünür" bilgisini her
+  ekipmanda yeniden kullanabilir.
+- **İnşa modunda görsel vurgulama** — `ConveyorPlacementController` zaten aktifken, menzildeki
+  tüm uygun (boş) bağlantı noktalarının sahnede geçici olarak vurgulanması (örn. hafif bir
+  parıltı/çerçeve), böylece oyuncu snap aramasının nereyi kabul ettiğini önceden görebilir.
+
+Bu adaylardan hiçbiri birbirini dışlamıyor — Aşama 21'de birkaçı birlikte seçilebilir.
 
 ## 🛠️ Multiplayer Üzerine Önemli Not — Aşama 11 TAMAMLANDI, Aşama 12 Kısmi, Steam Kapsamı Ertelendi
 Aşama 6 civarında küçük bir iki oyunculu teknik ağ prototipi (`MultiplayerPrototype.unity`,
@@ -104,8 +128,53 @@ geliştirilmeye devam ediyor. Ayrıntılı mimari, test sonuçları ve bilinen s
   eşya alım/bırakma sisteminin kilitlenmesi — asıl kök neden `NetworkRigidbody` ile
   `NetworkCarryableItem` arasındaki Awake() çağrı sırası yarışıydı; oyuncu-yapımı konveyörlerin
   ürün taşımaması — algılama mekanizması hiç yoktu) kök nedenine inilip düzeltildi, kullanıcı
-  manuel kabul testiyle ikisini de doğruladı (ayrıntı `docs/PROJECT_STATUS.md`). `13C` sıradaki
-  adım.
+  manuel kabul testiyle ikisini de doğruladı (ayrıntı `docs/PROJECT_STATUS.md`). **`13C` (serbest
+  eğimli konveyör + akıllı bağlantı + yön + elektrik + inşaat doğrulaması, 13C.1-13C.6 alt
+  aşamaları) kod+test seviyesinde TAMAMLANDI** — geniş bir canlı Play Mode/MCP doğrulama turu
+  yapıldı (3 gerçek hata bulunup düzeltildi), ama **gerçek klavye/mouse girdisiyle kullanıcı
+  manuel kabul testi henüz yapılmadı** — tam rapor `docs/PROJECT_STATUS.md`'deki "Aşama 13C —
+  NİHAİ RAPOR"da. **`13C.7` (dikişsiz dinamik konveyör mesh'i + akıllı ürün yerleştirme, 2026-12-21)
+  kullanıcının iki yeni onayı üzerine EK olarak TAMAMLANDI** — eski faceted görsel kusuru kökten
+  düzeltildi, G tuşuyla elde tutulan ürünün konveyöre akıllıca yerleştirilmesi eklendi (bu süreçte
+  gerçek bir "çifte sahiplik" hatası bulunup düzeltildi); EditMode test sayısı 84'ten **111'e**
+  çıktı, hepsi geçiyor; ayrıntı `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin 13. Bölümünde ve
+  `docs/PROJECT_STATUS.md`'deki "Aşama 13C.7" girdisinde. Çoklu oyunculu akıllı yerleştirme
+  bilinçli olarak kapsam dışı bırakıldı (13D/13E'ye yeni bir iş kalemi olarak not edildi).
+  **`13C.8` (manuel konveyör eğrilik kontrolü, 2026-12-21) EK olarak TAMAMLANDI** — kullanıcının
+  13C.7 manuel testinde fark ettiği eksiklik üzerine (her iki uç da snapsızken rota her zaman
+  dümdüzdü): Q/R/T ile, snap olmadan da aynı iki nokta arasında farklı (hafif/keskin) eğrilikler
+  oluşturulabiliyor artık — `ConveyorCurveCalculator`'a opsiyonel `manualCurvatureDegrees`
+  parametresi eklendi (snap edilmiş teğetler yapısal olarak korunuyor, paralel bir rota sistemi
+  oluşturulmadı); EditMode test sayısı 111'den **120'ye** çıktı, hepsi geçiyor; ayrıntı
+  `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin 14. Bölümünde ve `docs/PROJECT_STATUS.md`'deki
+  "Aşama 13C.8" girdisinde. **`13C.9` (yön değiştirme hotfix, 2026-12-22) EK olarak TAMAMLANDI** —
+  kullanıcının gerçek klavye/fare testinde bulduğu tek hata ("yön değişmiyor, çalışmayı
+  bırakıyor"): serbest bir hattın açık ucuna ulaşan ürün sonsuza dek `IsAutomated` kalıyordu
+  (oyuncu geri alamıyordu), bu da reversal'ın kendi "dolu hat değiştirilemez" kuralıyla hattı
+  kalıcı olarak kilitliyordu — reversal algoritmasının kendisinde hata YOKTU. Düzeltme sırasında
+  bulunan ikinci (sonsuz döngü) hata da giderildi. EditMode test sayısı 120'den **128'e** çıktı,
+  hepsi geçiyor; ayrıntı `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin 15. Bölümünde ve
+  `docs/PROJECT_STATUS.md`'deki "Aşama 13C.9" girdisinde. 13C'nin kullanıcı manuel kabulü hâlâ
+  bekleniyor. **`13D`'nin kapsamı netleşti
+  (2026-12-16): konveyör sökme/iade sistemi + multiplayer host-authoritative üretim
+  senkronu** (Splitter/Merger/dikey eğim/forklift DEĞİL — bunlar hâlâ bilinçli kapsam dışı,
+  sonraki bir aşamaya bırakıldı). Kullanıcının onayladığı yedi tasarım kararı + tam teknik
+  hazırlık planı `docs/STAGE_13D_TECHNICAL_PLAN.md`'de — **tasarım onaylandı, teknik plan
+  hazır (2026-12-16'da ikinci, derinlemesine bir denetim turuyla genişletildi — belgenin
+  "EK (V2)" bölümü: kesin para-iadesi algoritması, NetworkObject mimari karşılaştırması, ürün
+  yaşam döngüsü, RPC idempotency tasarımı), ama implementasyon henüz BAŞLAMADI**; 13C'nin
+  manuel kabulü ve kapanışı bekleniyor. **`13C` genel kapanış denetimi + `13C.10` makine
+  çıkışı snap hotfix (2026-12-22, aynı gün) EK olarak TAMAMLANDI**: eski 42 maddelik tablonun
+  #8/#9/#10 koşullu PASS'leri taze ekipmanla gerçek test edildi; ayrıca makinenin Output'una
+  (zeminden 1.45m yukarıda) canlı snap'in GERÇEKTEN imkânsız olduğu (tasarım sınırı değil,
+  oynanış hatası) bulunup düzeltildi — kamera-ışını-bazlı snap arama + `ConveyorCurveCalculator`'ın
+  flat yükseklik kuralının `MaxHeightPerHorizontalMetre=0.5` oranlı, hâlâ sınırlı bir toleransla
+  genişletilmesi (**bu satırın yukarıdaki "dikey eğim DEĞİL" notuyla çelişmiyor**: eklenen şey
+  mevcut makine bağlantı noktalarının gerçek yükseklik farkını (örn. 0.95m) karşılayacak dar,
+  sabit bir bağlantı toleransı — yeni bir eğim/rampa MEKANİĞİ, grade kontrolü veya çok katlı
+  fabrika düzeni değil; o genel "dikey eğim sistemi" hâlâ bilinçli kapsam dışı). EditMode test
+  sayısı 128'den **141'e** çıktı. Ayrıntı `docs/STAGE_13C_AUTONOMOUS_ACCEPTANCE.md`'nin 16. ve
+  17. Bölümlerinde. **13C'nin GENEL KAPANIŞI hâlâ kullanıcının kendi açık onayını bekliyor.**
 - **Aşama 12-28 yeniden yapılandırması (Aralık 2026) — tam eşleme (hiçbir özellik kaybedilmedi)**:
 
   | Eski (20 aşamalık plan) | Yeni (28 aşamalık plan) |

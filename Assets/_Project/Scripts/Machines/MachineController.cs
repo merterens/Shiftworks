@@ -189,23 +189,43 @@ namespace Shiftworks.Machines
         /// Transform SpawnPendingOutput already uses), present only once that field is
         /// actually wired. Input has no dedicated marker today (nothing in this class ever
         /// needed one — a conveyor/player simply calls TryAcceptInput directly), so this
-        /// falls back to the machine's own transform as an approximate placeholder; Stage
-        /// 13C should add a real input-point Transform once connection snapping needs one.</summary>
+        /// falls back to the machine's own transform as an approximate placeholder.
+        /// (Stage 13C post-closure fix) Input.IsConnected now reflects the REAL scene-wide wiring via
+        /// ConveyorConnectionFinder.IsInputOccupied, instead of the permanently-false
+        /// placeholder earlier 13C sub-stages left it as — this closes the gap where a second
+        /// conveyor could be told (incorrectly) that an already-fed machine input was still
+        /// free. Multi-input recipes (recipe.InputCount > 1) are unaffected: they still share
+        /// this one physical Input point and buffer items via _bufferedInputCount exactly as
+        /// before — only the reported occupancy of that single point changed.</summary>
         public IReadOnlyList<ConveyorConnectionPoint> GetConnectionPoints()
         {
             var points = new List<ConveyorConnectionPoint>(2)
             {
                 new($"{GetInstanceID()}:Input", ConnectionPointKind.Input,
-                    transform.position, transform.forward, false, this),
+                    transform.position, transform.forward, ConveyorConnectionFinder.IsInputOccupied(this), this),
             };
 
             if (outputSpawnPoint != null)
             {
+                bool outputConnected = outputReceiverBehaviour as IConveyorReceiver != null;
                 points.Add(new ConveyorConnectionPoint($"{GetInstanceID()}:Output", ConnectionPointKind.Output,
-                    outputSpawnPoint.position, outputSpawnPoint.forward, outputReceiverBehaviour as IConveyorReceiver != null, this));
+                    outputSpawnPoint.position, outputSpawnPoint.forward, outputConnected, this,
+                    outputConnected ? outputReceiverBehaviour : null));
             }
 
             return points;
+        }
+
+        /// <summary>(Stage 13C) Wires this machine's output AFTER construction — the
+        /// IConveyorConnectable equivalent of ConveyorSegment.SetNextReceiver, needed because a
+        /// player-built conveyor's start can now snap onto an existing machine's output point
+        /// (Stage 13C.2's smart connections) instead of only ever being set once in the
+        /// Inspector. Updates both the serialized field and the cache together, exactly as
+        /// Awake() itself would have left them.</summary>
+        public void SetOutputReceiver(MonoBehaviour receiverBehaviour)
+        {
+            outputReceiverBehaviour = receiverBehaviour;
+            _outputReceiver = receiverBehaviour as IConveyorReceiver;
         }
 
         public bool CanInteract(IInteractor interactor) => true;

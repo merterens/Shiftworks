@@ -73,6 +73,25 @@ namespace Shiftworks.Power
 
         public bool HasCapacityFor(float demandKw) => demandKw <= AvailableCapacityKw + 0.0001f;
 
+        /// <summary>(Stage 13C.4, Decision 5: "Güç panelinde toplam konveyör tüketimi
+        /// gösterilmeli") Sums PowerDemandKw across only the currently-granted consumers of
+        /// one concrete type — generic rather than conveyor-specific so this stays usable for
+        /// any future per-category breakdown without PowerManager needing to know about
+        /// Shiftworks.Conveyors at all.</summary>
+        public float GetUsedCapacityForType<T>() where T : IPowerConsumer
+        {
+            float sum = 0f;
+            foreach (IPowerConsumer consumer in _granted)
+            {
+                if (consumer is T)
+                {
+                    sum += consumer.PowerDemandKw;
+                }
+            }
+
+            return sum;
+        }
+
         public bool TryRequestPower(IPowerConsumer consumer)
         {
             if (consumer == null)

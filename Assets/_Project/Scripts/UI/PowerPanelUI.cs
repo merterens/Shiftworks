@@ -1,4 +1,5 @@
 using System;
+using Shiftworks.Conveyors;
 using Shiftworks.Economy;
 using Shiftworks.Machines;
 using Shiftworks.Multiplayer;
@@ -25,6 +26,10 @@ namespace Shiftworks.UI
         [SerializeField] private Text availableText;
         [SerializeField] private Text connectedCountText;
         [SerializeField] private Text waitingCountText;
+        // (Stage 13C.4, Decision 5) Optional — left unassigned on an existing scene's panel
+        // simply shows nothing extra, no error, exactly like every other optional Text field
+        // here already behaves.
+        [SerializeField] private Text conveyorUsageText;
         [SerializeField] private Text balanceText;
         [SerializeField] private Text upgradeText;
         [SerializeField] private Text statsText;
@@ -156,6 +161,7 @@ namespace Shiftworks.UI
             if (availableText != null) availableText.text = $"Boş Kapasite: {_powerManager.AvailableCapacityKw:0.#} kW";
             if (connectedCountText != null) connectedCountText.text = $"Bağlı Ekipman: {_powerManager.ConnectedConsumerCount}";
             if (waitingCountText != null) waitingCountText.text = $"Yetersiz Güç Nedeniyle Bekleyen: {_powerManager.WaitingConsumerCount}";
+            if (conveyorUsageText != null) conveyorUsageText.text = $"Konveyör Tüketimi: {_powerManager.GetUsedCapacityForType<ConveyorSegment>():0.##} kW";
             if (balanceText != null && _economyManager != null) balanceText.text = $"Bakiye: {_economyManager.Balance} $";
 
             bool upgraded = _powerManager.IsUpgradePurchased;

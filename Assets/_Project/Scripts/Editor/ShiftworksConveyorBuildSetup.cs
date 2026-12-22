@@ -42,12 +42,16 @@ namespace Shiftworks.EditorTools
         [MenuItem("Shiftworks/Setup/44. Add Conveyor Shop Terminal To Scene")]
         public static void AddTerminalMenuItem() => AddConveyorShopTerminalToScene();
 
+        [MenuItem("Shiftworks/Setup/45. Add Conveyor Direction-Reversal Interaction (13C.3)")]
+        public static void AddDirectionReversalInteractionMenuItem() => AddDirectionReversalInteraction();
+
         [MenuItem("Shiftworks/Setup/Apply Conveyor Build System (13B)")]
         public static void ApplyAll()
         {
             CreateModulePrefabsAndDefinition();
             UpdatePlayerPrefabForConveyorPlacement();
             AddConveyorShopTerminalToScene();
+            AddDirectionReversalInteraction();
         }
 
         private static void CreateModulePrefabsAndDefinition()
@@ -268,6 +272,38 @@ namespace Shiftworks.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Debug.Log("[Shiftworks] Konveyör inşa terminali sahneye eklendi (WorkshopPrototype.unity).");
+        }
+
+        /// <summary>(Stage 13C.3) Idempotent — adds ConveyorSegmentInteractionForwarder to
+        /// the straight module's BeltVisual child (where its raycastable Collider actually
+        /// lives, see that class's own doc comment) if it isn't there already. Never touches
+        /// the existing Collider/mesh/material, never creates a new child.</summary>
+        private static void AddDirectionReversalInteraction()
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(StraightPrefabPath);
+            try
+            {
+                Transform beltVisual = root.transform.Find("BeltVisual");
+                if (beltVisual == null)
+                {
+                    Debug.LogError("[Shiftworks] ConveyorModule_Straight içinde 'BeltVisual' bulunamadı, yön değiştirme etkileşimi eklenemedi.");
+                    return;
+                }
+
+                if (beltVisual.GetComponent<ConveyorSegmentInteractionForwarder>() != null)
+                {
+                    Debug.Log("[Shiftworks] Konveyör yön değiştirme etkileşimi zaten eklenmiş, dokunulmadı.");
+                    return;
+                }
+
+                beltVisual.gameObject.AddComponent<ConveyorSegmentInteractionForwarder>();
+                PrefabUtility.SaveAsPrefabAsset(root, StraightPrefabPath);
+                Debug.Log("[Shiftworks] Konveyör yön değiştirme etkileşimi (E tuşu) ConveyorModule_Straight'e eklendi.");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
         }
 
         private static Material GetOrCreateMaterial(string name, Color color)

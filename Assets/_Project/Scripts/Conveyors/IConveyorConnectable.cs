@@ -19,12 +19,18 @@ namespace Shiftworks.Conveyors
     /// deliberately a pure data struct so it carries zero behavior and zero serialized
     /// state of its own: nothing to migrate, nothing that can desync from the real object.
     ///
-    /// IsConnected is intentionally CONSERVATIVE right now: an Output point reports true only
-    /// when its owner's own existing IConveyorReceiver reference is actually wired (that is
-    /// locally knowable); an Input point always reports false, because nothing today lets an
-    /// object discover "who, if anyone, already targets me" without a scene-wide registry —
-    /// building that registry is Stage 13C's job (automatic connections), not 13A's. Treat a
-    /// false Input.IsConnected as "unknown", not "definitely free".
+    /// IsConnected: an Output point reports true only when its owner's own existing
+    /// IConveyorReceiver reference is actually wired (that is locally knowable). An Input
+    /// point used to always report false (nothing let an object discover "who, if anyone,
+    /// already targets me" without a scene-wide registry) — Stage 13C's own snap-matching
+    /// (ConveyorConnectionFinder.TryFindSnapTarget) never depended on this flag for that
+    /// reason, deriving real occupancy itself from every Output's ConnectedTarget instead.
+    /// (Stage 13C.6 hotfix) MachineController and OutputStorage now report their real Input
+    /// occupancy too, via the same scene-wide derivation
+    /// (ConveyorConnectionFinder.IsInputOccupied) — so GetConnectionPoints() itself is a
+    /// reliable source now for those two types. ConveyorSegment's own Input.IsConnected is
+    /// still conservatively false (out of this fix's scope): treat it as "unknown", not
+    /// "definitely free", exactly as before.
     /// </summary>
     public readonly struct ConveyorConnectionPoint
     {
@@ -35,8 +41,17 @@ namespace Shiftworks.Conveyors
         public bool IsConnected { get; }
         public Object Owner { get; }
 
+        /// <summary>(Stage 13C) For an Output point only — the actual MonoBehaviour its owner's
+        /// own receiver field currently resolves to (the same object IsConnected's own null-
+        /// check already reads), exposed here so ConveyorConnectionFinder can answer "is THIS
+        /// specific Input already fed by someone" without the owner needing any new API: an
+        /// Input is occupied exactly when some Output's ConnectedTarget equals the Input's
+        /// Owner elsewhere in the scene. Always null for an Input point (an input doesn't
+        /// target anything) and for an Output with nothing wired yet.</summary>
+        public MonoBehaviour ConnectedTarget { get; }
+
         public ConveyorConnectionPoint(string connectionId, ConnectionPointKind kind, Vector3 worldPosition,
-            Vector3 direction, bool isConnected, Object owner)
+            Vector3 direction, bool isConnected, Object owner, MonoBehaviour connectedTarget = null)
         {
             ConnectionId = connectionId;
             Kind = kind;
@@ -44,6 +59,7 @@ namespace Shiftworks.Conveyors
             Direction = direction;
             IsConnected = isConnected;
             Owner = owner;
+            ConnectedTarget = connectedTarget;
         }
 
         /// <summary>Two points can only ever snap together if one is an Input and the other

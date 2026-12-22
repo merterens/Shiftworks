@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Shiftworks.Items;
+using Shiftworks.Multiplayer;
 using Shiftworks.Power;
 using Shiftworks.UI;
 using UnityEngine;
@@ -53,7 +54,15 @@ namespace Shiftworks.Conveyors
         [SerializeField] private float detectionHeightOffset = 0.25f;
 
         public bool IsOccupied => _occupant != null;
-        public float PowerDemandKw => powerDemandKw;
+
+        /// <summary>(Stage 13C.4, Decision 5) A player-placed segment's demand is its own real
+        /// length times the ConveyorDefinition's coefficient at the moment it was built (see
+        /// MarkAsPlayerPlaced) — summed across a line, this is exactly totalRouteLength x
+        /// coefficient regardless of how many modules the route was tiled into, since length is
+        /// additive. A scene-baked (never MarkAsPlayerPlaced'd) segment keeps the original flat
+        /// serialized value untouched — no behavior change for the existing starter line.</summary>
+        public float PowerDemandKw => IsPlayerPlaced ? _segmentLength * _powerPerMeterKw : powerDemandKw;
+
         public bool HasPower { get; private set; }
 
         /// <summary>(Stage 10) Read-only peek at what's aboard, purely for SaveManager — the
@@ -111,9 +120,20 @@ namespace Shiftworks.Conveyors
         private CarryableItem _occupant;
         private float _progress;
         private float _segmentLength;
+        private float _powerPerMeterKw;
         private readonly Collider[] _detectionBuffer = new Collider[4];
         private GameHUD _gameHud;
         private bool _notifiedNoPowerForDetection;
+
+        /// <summary>(Stage 13C.9) The exact item this segment itself just released at its own
+        /// dead end (see TryHandOff) — excluded from THIS segment's own TryAutoDetectDroppedItem
+        /// so releasing it doesn't immediately re-swallow it from inside the very detection box
+        /// its own resting position sits in (an infinite re-eat-itself loop otherwise, since the
+        /// release point is always within this segment's own start-end detection bounds).
+        /// Cleared the moment the item is no longer just idly resting where it was released
+        /// (picked up or re-automated by anything), so a genuine later re-drop in the same spot
+        /// is detected normally again.</summary>
+        private CarryableItem _lastReleasedOccupant;
 
         private void Awake()
         {
@@ -162,7 +182,8 @@ namespace Shiftworks.Conveyors
         /// Stage 13D refund owes, and reading PurchaseCost instead of recomputing from the
         /// definition is what prevents that. Calling this twice on the same instance would
         /// silently double-assign PurchaseCost, so it is a no-op past the first call.</summary>
-        public void MarkAsPlayerPlaced(string instanceId, string sourceDefinitionId, string lineId, float purchaseCost)
+        public void MarkAsPlayerPlaced(string instanceId, string sourceDefinitionId, string lineId, float purchaseCost,
+            float powerPerMeterKw = 0.1f)
         {
             if (IsPlayerPlaced)
             {
@@ -174,6 +195,19 @@ namespace Shiftworks.Conveyors
             SourceDefinitionId = sourceDefinitionId;
             LineId = lineId;
             PurchaseCost = purchaseCost;
+            _powerPerMeterKw = powerPerMeterKw;
+
+            // (Stage 13C.4 bugfix) Re-derive the real built length now that the caller
+            // (ConveyorPlacementController.PlaceModule) has already applied its tile-matching
+            // localScale — Awake() ran during Instantiate(), BEFORE that scale existed, so its
+            // own _segmentLength is stale at the prefab's raw, unscaled module length for any
+            // tile whose length differs from ConveyorDefinition.ModuleLength (every curved/
+            // corner tile, and a route's last partial straight tile). That staleness used to
+            // be silent (only ever affected movement speed/timing by a barely-noticeable
+            // amount for near-ModuleLength tiles) but PowerDemandKw now depends on it being
+            // exactly right, which is what surfaced it live. Scene-baked segments never call
+            // this method, so their Awake-computed length is untouched.
+            _segmentLength = Mathf.Max(0.01f, Vector3.Distance(startPoint.position, endPoint.position));
         }
 
         /// <summary>(Stage 13A) Lets the (still scene-baked) starter segments explicitly opt
@@ -196,6 +230,46 @@ namespace Shiftworks.Conveyors
         {
             nextReceiverBehaviour = receiverBehaviour;
             _nextReceiver = receiverBehaviour as IConveyorReceiver;
+        }
+
+        /// <summary>(Stage 13C.3, Decision 4) Only a player-placed, free-standing line is
+        /// ever offered manual reversal — a scene-baked starter segment stays part of the
+        /// fixed template line, and a non-host client never sees it either (conveyors aren't
+        /// network-synced yet, same authority boundary ConveyorPlacementController.BeginBuildMode
+        /// already enforces for building).</summary>
+        public bool CanReverseDirection
+        {
+            get
+            {
+                if (!IsPlayerPlaced)
+                {
+                    return false;
+                }
+
+                NetworkEconomyBridge bridge = NetworkEconomyBridge.Instance;
+                return bridge == null || bridge.IsServer;
+            }
+        }
+
+        /// <summary>(Stage 13C.3) Player-facing entry point — every actual check (occupancy,
+        /// "is this line really free", atomicity) lives in ConveyorLineReversal so there is
+        /// exactly one place that logic exists; this only reports the result.</summary>
+        public void RequestDirectionReversal()
+        {
+            _gameHud?.ShowNotification(ConveyorLineReversal.TryReverseLine(LineId, out string reason)
+                ? "Konveyör hattının yönü değiştirildi."
+                : reason);
+        }
+
+        /// <summary>(Stage 13C.3) ConveyorLineReversal's only per-segment primitive: swaps
+        /// which Transform is Input and which is Output. Both Transforms keep their real
+        /// world positions, so _segmentLength (Distance is symmetric), beltMarkers'
+        /// Lerp(startPoint, endPoint), GetConnectionPoints' direction, and
+        /// TryAutoDetectDroppedItem's detection box all follow automatically from the swap —
+        /// nothing else needs to change. Callers must already have confirmed !IsOccupied.</summary>
+        public void ReverseOwnDirection()
+        {
+            (startPoint, endPoint) = (endPoint, startPoint);
         }
 
         /// <summary>(Stage 13A data-model guard only — Stage 13D is the real caller.)
@@ -237,21 +311,61 @@ namespace Shiftworks.Conveyors
                 new ConveyorConnectionPoint($"{GetInstanceID()}:Input", ConnectionPointKind.Input,
                     startPoint.position, -direction, false, this),
                 new ConveyorConnectionPoint($"{GetInstanceID()}:Output", ConnectionPointKind.Output,
-                    endPoint.position, direction, outputConnected, this),
+                    endPoint.position, direction, outputConnected, this, outputConnected ? nextReceiverBehaviour : null),
             };
         }
 
-        public bool TryAccept(CarryableItem item)
+        public bool TryAccept(CarryableItem item) => TryAcceptAtProgress(item, 0f);
+
+        /// <summary>(Stage 13C.7, smart placement) Read-only peek at TryAcceptAtProgress's own
+        /// occupancy+power gate, WITHOUT taking an item — lets a caller (PlayerInteractor's
+        /// smart placement) decide whether to even attempt the player's held-item hand-off
+        /// BEFORE calling item.Drop(), since TryAcceptAtProgress itself requires the item to
+        /// already be not-held (same precondition BeginAutomatedTransport has always had) and
+        /// Section 11's atomicity rule means Drop() must never happen on a target that was
+        /// going to be rejected anyway. Safe to call repeatedly — RequestPower() has no
+        /// destructive side effect, it only re-asks PowerManager, exactly like Update() and
+        /// TryAutoDetectDroppedItem already do every frame.</summary>
+        public bool CanAcceptItemNow() => !IsOccupied && RequestPower();
+
+        /// <summary>(Stage 13C.7, smart placement) Same ownership/occupancy/power contract as
+        /// TryAccept — the single authority for "can an item join this segment", never
+        /// duplicated — but starts the item at an arbitrary point along the belt instead of
+        /// always its very start. TryAccept is just this with progress 0, so every existing
+        /// caller (upstream hand-off, auto-detect, Stage 10 restore) is completely
+        /// unchanged. Deliberately requires power exactly like TryAccept always has — Stage
+        /// 13C.7's smart-placement feature does NOT special-case "accept without power and
+        /// wait", preserving the existing honest-backpressure contract instead of silently
+        /// changing it (see Stage 13C.7 report).</summary>
+        public bool TryAcceptAtProgress(CarryableItem item, float progress)
         {
             if (IsOccupied || item == null || !RequestPower())
             {
                 return false;
             }
 
+            _progress = Mathf.Clamp01(progress);
             _occupant = item;
-            _progress = 0f;
-            item.BeginAutomatedTransport(startPoint.position);
+            item.BeginAutomatedTransport(Vector3.Lerp(startPoint.position, endPoint.position, _progress));
             return true;
+        }
+
+        /// <summary>(Stage 13C.7, smart placement) Clamped [0,1] position along this segment's
+        /// own startPoint→endPoint centerline closest to the given world point — the single
+        /// place this projection lives, so PlayerInteractor's smart-placement feature never
+        /// duplicates ConveyorSegment's own geometry. Degenerates to 0 for a zero-length
+        /// segment rather than dividing by zero.</summary>
+        public float ComputeProgressFor(Vector3 worldPoint)
+        {
+            Vector3 ab = endPoint.position - startPoint.position;
+            float sqrLen = ab.sqrMagnitude;
+            if (sqrLen < 0.0001f)
+            {
+                return 0f;
+            }
+
+            float t = Vector3.Dot(worldPoint - startPoint.position, ab) / sqrLen;
+            return Mathf.Clamp01(t);
         }
 
         /// <summary>(Stage 13B hotfix) Only runs while this segment is empty, so it can never
@@ -266,6 +380,14 @@ namespace Shiftworks.Conveyors
         /// runs Update() on one thread, never concurrently, so there is no race.</summary>
         private void TryAutoDetectDroppedItem()
         {
+            if (_lastReleasedOccupant != null && (_lastReleasedOccupant.IsHeld || _lastReleasedOccupant.IsAutomated))
+            {
+                // No longer just idly resting where we released it (player picked it up, or it
+                // was claimed by something else) — a genuine future re-drop in the same spot
+                // must be detected normally again.
+                _lastReleasedOccupant = null;
+            }
+
             Vector3 direction = (endPoint.position - startPoint.position).normalized;
             Vector3 center = (startPoint.position + endPoint.position) / 2f + Vector3.up * detectionHeightOffset;
             Vector3 halfExtents = new Vector3(detectionHalfWidth, detectionHalfHeight, _segmentLength * 0.5f);
@@ -282,6 +404,11 @@ namespace Shiftworks.Conveyors
                 }
 
                 if (item.IsHeld || item.IsAutomated)
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(item, _lastReleasedOccupant))
                 {
                     continue;
                 }
@@ -308,13 +435,16 @@ namespace Shiftworks.Conveyors
             _notifiedNoPowerForDetection = false;
         }
 
+        /// <summary>(Stage 13C.4, Decision 5 bugfix) ALWAYS re-asks the single authority —
+        /// the old `if (HasPower) return true;` short-circuit cached HasPower forever past the
+        /// first successful grant and never asked PowerManager again, so a segment that once
+        /// got power kept "running" according to its own stale local flag even if the
+        /// authoritative grant was ever revoked underneath it. PowerManager.TryRequestPower is
+        /// itself already idempotent/cheap for an already-granted consumer (a HashSet lookup),
+        /// so calling it every frame costs nothing and makes HasPower a live reflection of the
+        /// single source of truth instead of a cache that can drift from it.</summary>
         private bool RequestPower()
         {
-            if (HasPower)
-            {
-                return true;
-            }
-
             if (powerManager == null)
             {
                 // No manager wired: unrestricted, same as before Stage 8.
@@ -332,6 +462,12 @@ namespace Shiftworks.Conveyors
 
             if (_occupant == null)
             {
+                // (Stage 13C.4, Decision 5) "Boş ama çalışan konveyörler de elektrik
+                // tüketmeli" — an empty, already-built line still holds/asks for its
+                // allocation every frame (not just while carrying something), so the power
+                // panel's totals and any capacity shortage are correct even before anything
+                // is ever placed on it.
+                RequestPower();
                 TryAutoDetectDroppedItem();
             }
 
@@ -391,9 +527,23 @@ namespace Shiftworks.Conveyors
 
         private void TryHandOff()
         {
-            if (_nextReceiver == null || !_nextReceiver.TryAccept(_occupant))
+            if (_nextReceiver == null)
             {
-                // No downstream, or downstream is full/busy: hold position, wait our turn.
+                // (Stage 13C.9 fix) A free-standing line's genuinely open end — nothing will
+                // EVER call TryAccept for this item, unlike "busy/full downstream" below where
+                // the receiver can free up any moment. Release it back to normal, pickable
+                // physics instead of holding it IsAutomated forever with no way to reclaim it
+                // (see CarryableItem.ReleaseFromDeadEnd's own doc for the bug this fixes).
+                _occupant.ReleaseFromDeadEnd();
+                _lastReleasedOccupant = _occupant;
+                _occupant = null;
+                _progress = 0f;
+                return;
+            }
+
+            if (!_nextReceiver.TryAccept(_occupant))
+            {
+                // Downstream is full/busy: hold position, wait our turn.
                 return;
             }
 
